@@ -13,6 +13,7 @@ dependencies = [
     "uvicorn>=0.28.0",
     "pydantic>=2.6.0",
     "web3>=6.15.0",
+    "sibyl-memory-client>=0.7.0",
 ]
 
 [project.optional-dependencies]
