@@ -304,7 +304,9 @@ class SibylMemoryEngine:
             if data is None:
                 return None
             try:
-                return Mandate.model_validate(data)
+                # SDK get_state() returns an envelope {"body": ..., "updated_at": ...}
+                payload = data.get("body", data) if isinstance(data, dict) else data
+                return Mandate.model_validate(payload)
             except Exception:
                 return None
         assert self.store is not None
