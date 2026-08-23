@@ -100,7 +100,7 @@ flowchart TD
 
 ### 🔌 Official Sibyl-Memory SDK Integration
 
-As of this revision the storage layer runs on the **official [`sibyl-memory-client`](https://github.com/Sibyl-Labs/Sibyl-Memory) SDK** (`MemoryClient.local(...)`, tier `free`) — local-first SQLite + FTS5, **zero network calls** at runtime. A built-in fallback keeps the original in-repo FTS5 engine for `":memory:"` databases (test isolation) or environments without the package.
+As of this revision the storage layer runs on the **official [`sibyl-memory-client`](https://github.com/Sibyl-Labs/Sibyl-Memory) SDK** (`MemoryClient.local(...)`, tier `free`). Storage is local-first SQLite + FTS5, **zero network calls** at runtime. A built-in fallback keeps the original in-repo FTS5 engine for `":memory:"` databases (test isolation) or environments without the package.
 
 | Lex Agentica tier | SDK primitive |
 |---|---|
@@ -110,7 +110,7 @@ As of this revision the storage layer runs on the **official [`sibyl-memory-clie
 | `REFERENCE` — statutes | `set_reference("statute/{code}")` + cross-tier `search(tiers=("reference",))` |
 | `ARCHIVE` — precedents | entities `case_ruling` (status `adjudicated`) |
 
-All six consumers (arbiter, underwriter, litmus, simulator, API server, CLI) talk to `SibylMemoryEngine` only — result shapes (`id/tier/title/content/entity_id/score/search_ms`) are preserved byte-for-byte across both backends.
+All six consumers (arbiter, underwriter, litmus, simulator, API server, CLI) talk to `SibylMemoryEngine` only. Result shapes (`id/tier/title/content/entity_id/score/search_ms`) are preserved byte-for-byte across both backends.
 
 **Free-tier notes:** 5 MB account-level size cap (per resolved DB file, WAL-inclusive); `learn()`/`lint()` are paid-tier features and intentionally not exercised; telemetry is a no-op without an `account_id`. All 17 tests pass on both paths (`pytest`, 13 original + 3 engine-split + 1 envelope fix).
 

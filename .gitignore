@@ -31,3 +31,6 @@ Thumbs.db
 build/
 
 # Lock files (keep uv.lock & package-lock.json)
+
+# Runtime DB artifacts (WAL sidecars)
+backend/sibyl_memory.db*
