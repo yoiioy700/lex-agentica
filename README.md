@@ -97,6 +97,22 @@ flowchart TD
 - **`REFERENCE` Tier**: Codified statutory law (Statutes A2A-§401 through §405) governing delay, substandard delivery, malicious code, and frivolous disputes.
 - **`ARCHIVE` Tier**: Case law rulings and legal rationales indexed for sub-3ms precedent matching.
 
+### 🔌 Official Sibyl-Memory SDK Integration
+
+As of this revision the storage layer runs on the **official [`sibyl-memory-client`](https://github.com/Sibyl-Labs/Sibyl-Memory) SDK** (`MemoryClient.local(...)`, tier `free`) — local-first SQLite + FTS5, **zero network calls** at runtime. A built-in fallback keeps the original in-repo FTS5 engine for `":memory:"` databases (test isolation) or environments without the package.
+
+| Lex Agentica tier | SDK primitive |
+|---|---|
+| `HOT` — active mandates | `set_state("mandate/{id}")` / `get_state(...)` |
+| `WARM` — credit dossiers | `set_entity` / `get_entity` / `list_entities("credit_dossier")` |
+| `COLD` — on-chain journal | `write_event(extra={tx_hash, event_type, payload})` |
+| `REFERENCE` — statutes | `set_reference("statute/{code}")` + cross-tier `search(tiers=("reference",))` |
+| `ARCHIVE` — precedents | entities `case_ruling` (status `adjudicated`) |
+
+All six consumers (arbiter, underwriter, litmus, simulator, API server, CLI) talk to `SibylMemoryEngine` only — result shapes (`id/tier/title/content/entity_id/score/search_ms`) are preserved byte-for-byte across both backends.
+
+**Free-tier notes:** 5 MB account-level size cap (per resolved DB file, WAL-inclusive); `learn()`/`lint()` are paid-tier features and intentionally not exercised; telemetry is a no-op without an `account_id`. All 16 tests pass on both paths (`pytest`, 13 original + 3 engine-split).
+
 ---
 
 ## ⛓️ Base On-Chain Rails (+15% Multiplier)
