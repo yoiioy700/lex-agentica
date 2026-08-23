@@ -9,7 +9,7 @@
 
 > **🏆 Submission for Sibyl Labs Hackathon 2026** (`https://hack.sibyllabs.org/`)  
 > **Challenge**: Build an agent where persistent memory is **load-bearing** across fresh sessions.  
-> **Status**: x402 exact-scheme settlement live · 17/17 tests passing · updated 2026-08-23  
+> **Status**: x402 exact-scheme settlement live · ACP dual-path ready · 20 passed + 1 skipped · updated 2026-08-23  
 > **Builder Score Formula**: $\text{Builder Score} = (\text{Rubric [100]} + \text{PMF Bonus [10]}) \times \text{Multiplier [1.25x]} = \mathbf{137.5\ \text{Max}}$
 
 ---
@@ -151,6 +151,35 @@ Lex Agentica implements the standard **Agent Commerce Protocol (ACP v2.0)** for 
   - `ACP_SETTLEMENT_RECEIPT`: Broadcasted settlement confirmation and credit updates.
 - **Reputation Token Integration**: Tracks agent ecosystem tokens (`$ALPHA_DATA`, `$BETA_FEED`, `$ROGUE_LLM`, `$APEX_FUND`).
 
+### ACP Dual-Path Mode
+
+Lex Agentica runs the ACP integration on **two paths**, selected at runtime:
+
+| Mode | Behavior | Requirements |
+|---|---|---|
+| `LEX_ACP_MODE=local` (default) | Offline ACP coordinator (HMAC packets, dispute broadcast, message feed). No SDK, no wallet, **no credentials needed** — test suite stays green. | `virtuals-acp` not installed |
+| `LEX_ACP_MODE=acp` | Real Virtuals ACP job loop via `virtuals-acp` SDK on **Base Sepolia**, service price **$0.01**, x402 settlement. | `uv pip install --python .venv/bin/python 'virtuals-acp[acp]'` + env creds |
+
+**Credentials are ENV ONLY — never commit keys/secrets to the repo:**
+
+```bash
+export LEX_ACP_MODE=acp
+export ACP_WALLET_PRIVATE_KEY=0x...          # whitelisted wallet private key
+export ACP_WALLET_ADDRESS=0x...              # seller agent wallet address
+export ACP_ENTITY_ID=123                     # seller entity ID from Virtuals
+```
+
+**ACP Job Phases -> Lex Modules mapping:**
+
+| ACP Phase | Lex Agentica Module | Notes |
+|---|---|---|
+| `REQUEST` | `acp_dual.py` handler | Accepts job |
+| `TRANSACTION` | `acp_dual.py` handler | Delivers deliverable |
+| `EVALUATION` | `lex_agentica.virtuals.acp_dual.evaluate_with_arbiter` → `core.arbiter.AutonomousArbiter` | **Routes to Lex Arbiter** — reads provider `credit_dossier` from Sibyl WARM tier (memory load-bearing), adjudicates via A2A statutes/precedents |
+| `COMPLETED` / `REJECTED` | `acp_dual.py` handler | Logs outcome |
+
+**Proof of real-work for judges:** run the `acp` mode with your whitelisted wallet on Base Sepolia, initiate a self-evaluation job (follow the [acp-python playbook](https://github.com/Virtual-Protocol/acp-python)), then paste the resulting **BaseScan transaction link** (e.g. `https://basescan.org/tx/0x...`) into the README or demo deck. The `EVALUATION` phase routes through Lex Arbiter, which pulls the provider's credit dossier from Sibyl memory — the load-bearing-memory story, live on-chain.
+
 ---
 
 ## 📊 Full Benchmark & Litmus Scenarios
@@ -193,7 +222,7 @@ A web dashboard built with React 19, TypeScript, and Vite:
 python benchmarks/cold_start_benchmark.py
 ```
 
-### 2. Run Full Test Suite (17/17 Passing)
+### 2. Run Full Test Suite (20 passed + 1 skipped)
 ```bash
 cd backend
 python -m pytest tests/ -v
