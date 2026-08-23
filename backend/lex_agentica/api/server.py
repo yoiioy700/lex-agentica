@@ -3,7 +3,7 @@ import json
 import time
 import uuid
 from typing import Any, Dict, List, Optional
-from fastapi import FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
+from fastapi import Depends, FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
@@ -22,6 +22,7 @@ from lex_agentica.onchain.escrow_client import BaseEscrowClient, BaseOnchainTxRe
 from lex_agentica.simulator.economy_simulation import AutonomousEconomySimulator, SimulationStatus
 from lex_agentica.simulator.litmus_test import LitmusBenchmarkRunner
 from lex_agentica.virtuals.acp import VirtualsACPCoordinator, ACPMessageType
+from lex_agentica.api.x402 import require_exact_payment
 
 
 class ConnectionManager:
@@ -366,3 +367,12 @@ def reset_memory():
     simulator.stop()
     memory_engine.reset_to_clean_state()
     return {"status": "SUCCESS", "message": "Sibyl 5-Tier Memory reset to initial baseline state."}
+
+
+@app.post("/api/v1/mandates/premium")
+def create_premium_mandate(
+    req: CreateMandateRequest,
+    payment: dict = Depends(require_exact_payment),
+):
+    """Premium mandate brief — paywalled via native x402 exact-scheme ($0.01 USDC, Base Sepolia)."""
+    return {"status": "PAID", "settlement": payment, "mandate": req.title}
