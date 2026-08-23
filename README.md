@@ -9,6 +9,7 @@
 
 > **🏆 Submission for Sibyl Labs Hackathon 2026** (`https://hack.sibyllabs.org/`)  
 > **Challenge**: Build an agent where persistent memory is **load-bearing** across fresh sessions.  
+> **Status**: x402 exact-scheme settlement live · 17/17 tests passing · updated 2026-08-23  
 > **Builder Score Formula**: $\text{Builder Score} = (\text{Rubric [100]} + \text{PMF Bonus [10]}) \times \text{Multiplier [1.25x]} = \mathbf{137.5\ \text{Max}}$
 
 ---
