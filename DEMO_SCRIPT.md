@@ -36,7 +36,7 @@
 ### ⏱️ 1:05 – 1:25 | Base Rails (+15%) & Virtuals ACP (+10%)
 > *(Action: Click **'Base & Virtuals Feed'** and toggle **'▶ Start Live Agents'** in the top bar)*  
 >  
-> *"For on-chain execution, we deploy on Base Sepolia (`LexEscrow.sol`, Chain ID 84532), supporting ERC-402 micro-settlements and cryptographic dispute slashing. For multi-agent communication, we coordinate via Virtuals Protocol ACP v2.0 with HMAC payload verification."*
+> *"For on-chain execution, we deploy on Base Sepolia (`LexEscrow.sol`, Chain ID 84532), supporting x402 micro-settlements and cryptographic dispute slashing. For multi-agent communication, we coordinate via Virtuals Protocol ACP v2.0 with HMAC payload verification."*
 
 ---
 

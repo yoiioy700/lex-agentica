@@ -188,7 +188,7 @@ class BaseEscrowClient:
         amount_usdc: float,
         recipient_address: str = "0x89205A3A3b2A69De6Dbf7f01ED13B2108B2c43e7"
     ) -> BaseOnchainTxReceipt:
-        """Calls LexEscrow.releasePayment() for ERC-402 micro-settlement."""
+        """Calls LexEscrow.releasePayment() for x402 micro-settlement."""
         mandate_bytes32 = "0x" + hashlib.sha256(mandate_id.encode("utf-8")).hexdigest()
         return self._execute_onchain_call(
             function_name="releasePayment",

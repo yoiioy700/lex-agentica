@@ -145,7 +145,7 @@ class VirtualsACPCoordinator:
                 "mandate_id": mandate_id,
                 "defendant_id": defendant_id,
                 "reason": reason,
-                "escrow_standard": "BASE_SEPOLIA_ERC402",
+                "escrow_standard": "BASE_SEPOLIA_X402",
                 "court_docket_status": "PENDING_ARBITRATION"
             }
         )

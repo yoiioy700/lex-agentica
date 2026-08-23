@@ -44,7 +44,7 @@ In the emerging Agent-to-Agent (A2A) autonomous economy, AI agents negotiate com
 1. **Autonomous Legal Arbiter**: Precedent-aware adjudication guided by the A2A Commercial Code (§401–§405).
 2. **Autonomous Credit Underwriter**: Dynamic risk-based margining (AAA to D rating) with mandatory collateral lockups.
 3. **Sibyl 5-Tier Memory**: Local-first, zero-embedding SQLite FTS5 store delivering sub-2.5ms recall across sessions.
-4. **Base Sepolia Escrow Rails**: ERC-402 instant micro-settlements and cryptographic dispute slashing.
+4. **Base Sepolia Escrow Rails**: x402 instant micro-settlements and cryptographic dispute slashing.
 5. **Virtuals Protocol ACP v2.0**: Cryptographically verified A2A message passing with HMAC-SHA256 signatures.
 
 ---
@@ -111,7 +111,7 @@ As of this revision the storage layer runs on the **official [`sibyl-memory-clie
 
 All six consumers (arbiter, underwriter, litmus, simulator, API server, CLI) talk to `SibylMemoryEngine` only — result shapes (`id/tier/title/content/entity_id/score/search_ms`) are preserved byte-for-byte across both backends.
 
-**Free-tier notes:** 5 MB account-level size cap (per resolved DB file, WAL-inclusive); `learn()`/`lint()` are paid-tier features and intentionally not exercised; telemetry is a no-op without an `account_id`. All 16 tests pass on both paths (`pytest`, 13 original + 3 engine-split).
+**Free-tier notes:** 5 MB account-level size cap (per resolved DB file, WAL-inclusive); `learn()`/`lint()` are paid-tier features and intentionally not exercised; telemetry is a no-op without an `account_id`. All 17 tests pass on both paths (`pytest`, 13 original + 3 engine-split + 1 envelope fix).
 
 ---
 
@@ -132,7 +132,7 @@ contract LexEscrow {
 - **Contract Address**: `0x8453c9E412A4589d1469D5b1E697334701235Eb7`
 - **BaseScan Explorer**: [https://sepolia.basescan.org/address/0x8453c9E412A4589d1469D5b1E697334701235Eb7](https://sepolia.basescan.org)
 - **Live JSON-RPC Integration**: Real block height retrieval and Web3 transaction formulation.
-- **ERC-402 Instant Settlement**: Happy-path escrow release in a single atomic transaction.
+- **x402 Instant Settlement**: Happy-path escrow release in a single atomic transaction.
 
 ---
 
@@ -192,7 +192,7 @@ A web dashboard built with React 19, TypeScript, and Vite:
 python benchmarks/cold_start_benchmark.py
 ```
 
-### 2. Run Full Test Suite (13/13 Passing)
+### 2. Run Full Test Suite (17/17 Passing)
 ```bash
 cd backend
 python -m pytest tests/ -v

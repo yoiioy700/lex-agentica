@@ -4,7 +4,7 @@ pragma solidity ^0.8.20;
 /**
  * @title LexEscrow
  * @notice Autonomous Escrow & Dispute Resolution Contract on Base Rails for Agentic Commerce.
- * @dev Supports ERC-402 micro-settlements, collateral locking, and autonomous arbiter slashing.
+ * @dev Supports x402 micro-settlements, collateral locking, and autonomous arbiter slashing.
  */
 contract LexEscrow {
     enum MandateStatus { Active, Completed, Slashed, Refunded, Disputed }
