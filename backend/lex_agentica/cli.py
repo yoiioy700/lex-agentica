@@ -78,7 +78,7 @@ def main():
 
     elif args.command == "search":
         mem = SibylMemoryEngine()
-        results = mem.store.search(query=args.query, tier=args.tier)
+        results = mem.search_all_tiers(query=args.query, tier=args.tier)
         print(f"\nFound {len(results)} records for query '{args.query}':\n")
         for r in results:
             print(f"[{r['tier']}] {r['title']} (Score: {r['score']})")

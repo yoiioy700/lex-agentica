@@ -97,7 +97,7 @@ class LitmusBenchmarkRunner:
 
         # Simulation: Fresh Underwriter WITHOUT SIBYL MEMORY (Memory Deleted / Disabled)
         empty_mem_engine = SibylMemoryEngine(db_path=":memory:")
-        empty_mem_engine.store.clear_all()  # Completely wiped memory state
+        empty_mem_engine.clear_all()  # Completely wiped memory state
         fresh_underwriter_no_mem = AutonomousUnderwriter(empty_mem_engine)
 
         assessment_without_mem = fresh_underwriter_no_mem.assess_counterparty_risk(

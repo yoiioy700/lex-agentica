@@ -178,7 +178,7 @@ def search_memory(
     tier: Optional[str] = None,
     limit: int = 15
 ):
-    results = memory_engine.search_all_tiers(query=q, limit=limit) if not tier else memory_engine.store.search(query=q, tier=tier, limit=limit)
+    results = memory_engine.search_all_tiers(query=q, limit=limit, tier=tier)
     return {
         "query": q,
         "tier_filter": tier,
