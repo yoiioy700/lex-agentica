@@ -246,6 +246,16 @@ Navigate to `http://localhost:5173`.
 
 ## 📂 Project Structure & Verification
 
+### Judge & Evidence Docs
+
+| Doc | Isi |
+|---|---|
+| [`docs/judge.md`](docs/judge.md) | Satu halaman buat juri: klaim → file:line, test, tx hash, video timestamp |
+| [`docs/ARCHITECTURE_CONTRACT.md`](docs/ARCHITECTURE_CONTRACT.md) | Critical memory path, load-bearing calls, deletion test |
+| [`docs/SUBMISSION_CHECKLIST.md`](docs/SUBMISSION_CHECKLIST.md) | Non-negotiable evidence + demo checklist |
+
+**Ablation proof:** `tests/test_ablation.py` — cold-start recall survives restart (2/2 green); deleting the db breaks recall (the deletion gate).
+
 ```
 lex-agentica/
 ├── backend/
