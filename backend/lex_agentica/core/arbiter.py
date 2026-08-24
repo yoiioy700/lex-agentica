@@ -62,15 +62,21 @@ class AutonomousArbiter:
             statutes=statute_search,
             precedents=precedent_search
         )
+        ruling_type, slash_pct, rationale = self._apply_reputation_adjustment(
+            ruling_type=ruling_type,
+            slash_pct=slash_pct,
+            rationale=rationale,
+            worker_dossier=worker_dossier,
+        )
 
         # Calculate funds allocation
         total_escrow = mandate.amount_usdc
         plaintiff_award = round(total_escrow * (slash_pct / 100.0), 2)
         defendant_award = round(total_escrow - plaintiff_award, 2)
 
-        # Generate on-chain settlement proof hash (Base Sepolia compatible)
+        # Generate a deterministic decision proof before settlement is broadcast.
         raw_proof = f"{case_id}|{mandate.mandate_id}|{slash_pct}|{plaintiff_award}|{defendant_award}"
-        tx_hash = "0x" + hashlib.sha256(raw_proof.encode()).hexdigest()
+        decision_proof_hash = "0x" + hashlib.sha256(raw_proof.encode()).hexdigest()
 
         ruling = CaseRuling(
             case_id=case_id,
@@ -82,7 +88,8 @@ class AutonomousArbiter:
             legal_rationale=rationale,
             cited_statutes=cited_statutes,
             cited_precedents=cited_precedents,
-            onchain_tx_hash=tx_hash,
+            decision_proof_hash=decision_proof_hash,
+            onchain_tx_hash=None,
             adjudicated_at=datetime.now(timezone.utc).isoformat()
         )
 
@@ -95,7 +102,7 @@ class AutonomousArbiter:
         # 7. Log to COLD journal
         self.memory.log_cold_journal_event(
             event_type="DISPUTE_ADJUDICATION",
-            tx_hash=tx_hash,
+            tx_hash=f"proof:{decision_proof_hash}",
             description=f"Case {case_id} adjudicated with {slash_pct}% slash. Rationale: {rationale[:60]}...",
             entity_id=mandate.mandate_id,
             payload=ruling.model_dump()
@@ -103,10 +110,42 @@ class AutonomousArbiter:
 
         # 8. Update HOT mandate status
         mandate.status = MandateStatus.RESOLVED
-        mandate.settlement_tx_hash = tx_hash
+        mandate.settlement_tx_hash = None
         self.memory.put_hot_mandate(mandate)
 
         return ruling
+
+    @staticmethod
+    def _apply_reputation_adjustment(
+        ruling_type: RulingType,
+        slash_pct: float,
+        rationale: str,
+        worker_dossier: Optional[CreditDossier],
+    ) -> Tuple[RulingType, float, str]:
+        if not worker_dossier or slash_pct <= 0.0 or slash_pct >= 100.0:
+            return ruling_type, slash_pct, rationale
+
+        aggravation = min(
+            25.0,
+            worker_dossier.default_count * 10.0
+            + worker_dossier.dispute_loss_count * 5.0,
+        )
+        if aggravation == 0.0:
+            return ruling_type, slash_pct, rationale
+
+        adjusted_slash = min(100.0, round(slash_pct + aggravation, 1))
+        adjusted_type = (
+            RulingType.PLAINTIFF_FULL_REFUND
+            if adjusted_slash == 100.0
+            else RulingType.PARTIAL_SPLIT
+        )
+        adjusted_rationale = (
+            f"{rationale} Persistent WARM-tier history shows "
+            f"{worker_dossier.default_count} defaults and "
+            f"{worker_dossier.dispute_loss_count} dispute losses; "
+            f"the repeat-offender adjustment adds {aggravation:.0f} percentage points."
+        )
+        return adjusted_type, adjusted_slash, adjusted_rationale
 
     def _evaluate_evidence(
         self,

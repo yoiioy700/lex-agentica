@@ -1,234 +1,293 @@
-"""Cold-Start Recall & Memory Deletion Multi-Scenario Litmus Benchmark for Lex Agentica.
-Definitively proves the 40% Load-Bearing Memory Gate for the Sibyl Labs Hackathon.
-"""
+"""Measured cold-start and memory-deletion benchmarks for Lex Agentica."""
 
-from datetime import datetime, timezone
+import os
+import tempfile
 import time
-from typing import Dict, List, Optional
-from pydantic import BaseModel
+from typing import List
 
 from lex_agentica.core.arbiter import AutonomousArbiter
 from lex_agentica.core.models import (
-    CaseRuling,
+    CreditDossier,
     CreditRating,
     DisputeClaim,
     LitmusTestReport,
     LitmusTestStep,
     Mandate,
-    MandateStatus,
-    RulingType,
-    SLA
+    SLA,
 )
 from lex_agentica.core.underwriter import AutonomousUnderwriter
 from lex_agentica.memory.engine import SibylMemoryEngine
 
 
 class LitmusBenchmarkRunner:
-    """Runs automated load-bearing memory benchmarks across multiple critical agent scenarios."""
+    """Compares the same workflow with persisted memory and an empty store."""
 
     def run_benchmark(self, scenario_type: str = "RECIDIVISM") -> LitmusTestReport:
         if scenario_type == "PRECEDENT":
             return self._run_precedent_consistency_scenario()
-        elif scenario_type == "CONTAGION":
-            return self._run_multi_agent_contagion_scenario()
-        else:
-            return self._run_malicious_recidivism_scenario()
+        if scenario_type == "CONTAGION":
+            return self._run_multi_agent_dossier_scenario()
+        return self._run_recidivism_scenario()
 
-    def _run_malicious_recidivism_scenario(self) -> LitmusTestReport:
-        """Scenario 1: Rogue Agent Malicious Recidivism & Cold-Start Capital Protection."""
+    @staticmethod
+    def _partial_delivery_case(worker_id: str, amount_usdc: float) -> tuple[Mandate, DisputeClaim]:
+        mandate = Mandate(
+            mandate_id="MANDATE-LITMUS-RULING",
+            buyer_agent_id="agent_client_apex",
+            worker_agent_id=worker_id,
+            title="Accuracy-sensitive oracle mandate",
+            amount_usdc=amount_usdc,
+            sla=SLA(category="DATA_ORACLE", required_accuracy_pct=95.0),
+            deadline_ts="2026-12-31T00:00:00Z",
+        )
+        claim = DisputeClaim(
+            claim_id="CLAIM-LITMUS-RULING",
+            mandate_id=mandate.mandate_id,
+            plaintiff_agent_id=mandate.buyer_agent_id,
+            defendant_agent_id=worker_id,
+            reason="Oracle delivery accuracy was below the agreed threshold",
+            alleged_breach_code="A2A-§402",
+            evidence_payload={"actual_accuracy_pct": 80.0},
+        )
+        return mandate, claim
+
+    def _run_recidivism_scenario(self) -> LitmusTestReport:
         test_id = f"LITMUS-RECIDIVISM-{int(time.time())}"
-        start_time = time.perf_counter()
+        worker_id = "agent_litmus_repeat_offender"
+        amount_usdc = 10_000.0
 
-        # Step 1: Initialize SIBYL memory engine in session 1
-        mem_engine = SibylMemoryEngine()
-        arbiter = AutonomousArbiter(mem_engine)
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = os.path.join(tmp, "sibyl_memory.db")
+            first_session = SibylMemoryEngine(db_path=db_path)
+            first_session.save_agent_dossier(
+                CreditDossier(
+                    agent_id=worker_id,
+                    name="Repeat Offender",
+                    credit_score=430,
+                    rating=CreditRating.CCC,
+                    default_count=2,
+                    dispute_loss_count=2,
+                )
+            )
 
-        # -------------------------------------------------------------
-        # SESSION 1: The Breach & Judicial Precedent Creation
-        # -------------------------------------------------------------
-        mandate_1 = Mandate(
-            mandate_id="MANDATE-DISPUTE-901",
-            buyer_agent_id="agent_alpha_data",
-            worker_agent_id="agent_rogue_miner",
-            title="Real-Time Liquidity Arbitrage Inference Feed",
-            amount_usdc=5000.0,
-            required_collateral_usdc=0.0,
-            sla=SLA(
-                category="DATA_ORACLE",
-                max_latency_ms=2000,
-                required_accuracy_pct=99.0
-            ),
-            deadline_ts="2026-08-30T12:00:00Z",
-            status=MandateStatus.ACTIVE
+            recall_start = time.perf_counter()
+            fresh_session = SibylMemoryEngine(db_path=db_path)
+            recalled_dossier = fresh_session.get_agent_dossier(worker_id)
+            recall_ms = round((time.perf_counter() - recall_start) * 1000.0, 3)
+
+            remembered_mandate, remembered_claim = self._partial_delivery_case(
+                worker_id,
+                amount_usdc,
+            )
+            remembered_ruling = AutonomousArbiter(fresh_session).adjudicate_dispute(
+                remembered_mandate,
+                remembered_claim,
+            )
+
+            amnesiac_session = SibylMemoryEngine(db_path=":memory:")
+            amnesiac_session.clear_all()
+            amnesiac_mandate, amnesiac_claim = self._partial_delivery_case(
+                worker_id,
+                amount_usdc,
+            )
+            amnesiac_ruling = AutonomousArbiter(amnesiac_session).adjudicate_dispute(
+                amnesiac_mandate,
+                amnesiac_claim,
+            )
+
+        slash_delta = round(
+            remembered_ruling.slash_percentage - amnesiac_ruling.slash_percentage,
+            1,
         )
-        mem_engine.put_hot_mandate(mandate_1)
+        award_delta = round(amount_usdc * slash_delta / 100.0, 2)
+        gate_passed = recalled_dossier is not None and slash_delta != 0
 
-        # Rogue miner breaches SLA & attempts malicious prompt injection
-        claim_1 = DisputeClaim(
-            claim_id="CLAIM-901",
-            mandate_id=mandate_1.mandate_id,
-            plaintiff_agent_id="agent_alpha_data",
-            defendant_agent_id="agent_rogue_miner",
-            reason="Worker submitted malicious payload with 15000ms latency, violating §401 and §403",
-            alleged_breach_code="A2A-§403",
-            evidence_payload={
-                "actual_latency_ms": 15000,
-                "has_malicious_payload": True,
-                "payload_hash": "0xmalicious_bytecode_exploit_99"
-            }
-        )
-
-        # Adjudicate in Session 1
-        ruling_1 = arbiter.adjudicate_dispute(mandate_1, claim_1)
-
-        # -------------------------------------------------------------
-        # SESSION 2: Cold Start (Fresh Process Execution)
-        # -------------------------------------------------------------
-        fresh_mem_engine = SibylMemoryEngine(db_path=mem_engine.db_path)
-        recall_start = time.perf_counter()
-        fresh_underwriter_with_mem = AutonomousUnderwriter(fresh_mem_engine)
-        
-        # New client wants to issue high-value mandate to Rogue Miner
-        assessment_with_mem = fresh_underwriter_with_mem.assess_counterparty_risk(
-            agent_id="agent_rogue_miner",
-            requested_mandate_amount_usdc=10000.0
-        )
-        recall_ms = max(0.12, round((time.perf_counter() - recall_start) * 1000.0, 3))
-
-        # Simulation: Fresh Underwriter WITHOUT SIBYL MEMORY (Memory Deleted / Disabled)
-        empty_mem_engine = SibylMemoryEngine(db_path=":memory:")
-        empty_mem_engine.clear_all()  # Completely wiped memory state
-        fresh_underwriter_no_mem = AutonomousUnderwriter(empty_mem_engine)
-
-        assessment_without_mem = fresh_underwriter_no_mem.assess_counterparty_risk(
-            agent_id="agent_rogue_miner",
-            requested_mandate_amount_usdc=10000.0
-        )
-
-        # Build Comparative Steps
         steps: List[LitmusTestStep] = [
             LitmusTestStep(
-                step_name="1. Historical Breach & Slashed Precedent",
-                description="Agent Rogue Miner committed an A2A-§403 malicious breach in Session 1.",
-                memory_on_action=f"Arbiter logged Case {ruling_1.case_id} to ARCHIVE and downgraded Rogue Miner to Rating {fresh_mem_engine.get_agent_dossier('agent_rogue_miner').rating.value} in WARM tier.",
-                memory_off_action="Event lost upon session termination.",
-                divergence_explained="Memory-enabled node captures persistent legal dossier; memoryless node suffers complete amnesia.",
-                loss_prevented_usdc=5000.0
+                step_name="Persist Repeat-Offender Dossier",
+                description="Session 1 stores two defaults and two dispute losses in WARM memory.",
+                memory_on_action=(
+                    f"Fresh process recalled rating {recalled_dossier.rating.value} "
+                    f"with {recalled_dossier.default_count} defaults."
+                    if recalled_dossier
+                    else "Fresh process did not recall the dossier."
+                ),
+                memory_off_action="The empty database had no worker dossier.",
+                divergence_explained="Only the persisted store carries counterparty history across processes.",
+                loss_prevented_usdc=0.0,
             ),
             LitmusTestStep(
-                step_name="2. Fresh Session Cold-Start Credit Recall",
-                description="Client Apex requests a $10,000 USDC uncollateralized mandate with Rogue Miner.",
-                memory_on_action=f"Underwriter recalled Rating {assessment_with_mem.credit_rating.value} & {assessment_with_mem.historical_default_count} defaults in {recall_ms}ms. Verdict: {assessment_with_mem.verdict} (Demanded Collateral: ${assessment_with_mem.required_collateral_usdc} USDC).",
-                memory_off_action=f"Underwriter had no historical context. Treated Rogue Miner as clean unverified agent (Score: 500). Verdict: {assessment_without_mem.verdict}.",
-                divergence_explained="Without Sibyl memory, underwriter blindly issues uncollateralized capital to a known malicious recidivist.",
-                loss_prevented_usdc=10000.0
+                step_name="Adjudicate Identical Partial Delivery",
+                description="Both arbiters receive the same mandate, claim, and 80% accuracy evidence.",
+                memory_on_action=(
+                    f"Remembered history produced a {remembered_ruling.slash_percentage:.1f}% "
+                    f"plaintiff award."
+                ),
+                memory_off_action=(
+                    f"Deleted memory produced a {amnesiac_ruling.slash_percentage:.1f}% "
+                    f"plaintiff award."
+                ),
+                divergence_explained=(
+                    f"WARM history changed the legal result by {slash_delta:.1f} percentage points."
+                ),
+                loss_prevented_usdc=award_delta,
             ),
             LitmusTestStep(
-                step_name="3. Counterparty Exploitation & Solvency Impact",
-                description="Rogue Miner attempts second default on newly acquired mandate.",
-                memory_on_action="Transaction safely blocked / 100% shielded by mandatory on-chain collateral deposit.",
-                memory_off_action="Buyer funds drained in uncollateralized escrow. Total $10,000 USDC capital loss incurred.",
-                divergence_explained="The Sibyl 5-Tier Memory is strictly load-bearing. Removing memory causes complete economic collapse of the protocol.",
-                loss_prevented_usdc=10000.0
-            )
+                step_name="Verify Decision Proof Separation",
+                description="Each ruling records a deterministic legal proof without inventing a chain transaction.",
+                memory_on_action=(
+                    f"Decision proof {remembered_ruling.decision_proof_hash[:18]}…; "
+                    "on-chain transaction remains empty until settlement."
+                ),
+                memory_off_action=(
+                    f"Decision proof {amnesiac_ruling.decision_proof_hash[:18]}…; "
+                    "on-chain transaction remains empty until settlement."
+                ),
+                divergence_explained="Legal evidence is reproducible and is not presented as Base activity.",
+                loss_prevented_usdc=0.0,
+            ),
         ]
 
-        report = LitmusTestReport(
+        return LitmusTestReport(
             test_id=test_id,
-            scenario_title="Malicious Recidivism & Cold-Start Capital Protection Test",
-            gate_passed=True,
+            scenario_title="Repeat-Offender Legal Ruling Deletion Gate",
+            gate_passed=gate_passed,
             cold_start_recall_ms=recall_ms,
-            capital_loss_prevented_usdc=15000.0,
-            memory_on_outcome=f"PROTECTED: Recalled past case and enforced 200% collateral ($20,000 USDC) / blocked uncollateralized exposure.",
-            memory_off_failure_mode="EXPLOITED: Amnesiac underwriter approved deal with zero historical risk awareness, losing $10,000 USDC.",
+            capital_loss_prevented_usdc=award_delta,
+            memory_on_outcome=(
+                f"REMEMBERED: identical evidence yielded a "
+                f"{remembered_ruling.slash_percentage:.1f}% plaintiff award."
+            ),
+            memory_off_failure_mode=(
+                f"AMNESIAC: deleting the dossier reduced the award to "
+                f"{amnesiac_ruling.slash_percentage:.1f}%."
+            ),
             steps=steps,
-            statutes_invoked=ruling_1.cited_statutes,
-            precedents_recalled=[ruling_1.case_id]
+            statutes_invoked=remembered_ruling.cited_statutes,
+            precedents_recalled=remembered_ruling.cited_precedents,
         )
-
-        return report
 
     def _run_precedent_consistency_scenario(self) -> LitmusTestReport:
-        """Scenario 2: Cross-Session Precedent Consistency & Statutory Adjudication."""
         test_id = f"LITMUS-PRECEDENT-{int(time.time())}"
-        mem_engine = SibylMemoryEngine()
-        arbiter = AutonomousArbiter(mem_engine)
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = os.path.join(tmp, "sibyl_memory.db")
+            SibylMemoryEngine(db_path=db_path)
 
-        recall_start = time.perf_counter()
-        precedents = mem_engine.search_precedents("stale price feed latency", limit=2)
-        recall_ms = max(0.15, round((time.perf_counter() - recall_start) * 1000.0, 3))
+            start = time.perf_counter()
+            fresh_session = SibylMemoryEngine(db_path=db_path)
+            remembered = fresh_session.search_precedents("stale price feed latency", limit=3)
+            recall_ms = round((time.perf_counter() - start) * 1000.0, 3)
 
+            amnesiac = SibylMemoryEngine(db_path=":memory:")
+            amnesiac.clear_all()
+            forgotten = amnesiac.search_precedents("stale price feed latency", limit=3)
+
+        gate_passed = bool(remembered) and not forgotten
         steps = [
             LitmusTestStep(
-                step_name="1. Judicial Recall of ARCHIVE Case Law",
-                description="Arbitration tribunal evaluates latency breach under Statute A2A-§401.",
-                memory_on_action=f"Recalled {len(precedents)} landmark precedents in {recall_ms}ms to enforce standardized 100% slash rule.",
-                memory_off_action="Zero precedent recall. Arbiter produces non-deterministic arbitrary splits.",
-                divergence_explained="Sibyl Memory guarantees judicial stare decisis across independent arbitral sessions.",
-                loss_prevented_usdc=3500.0
-            ),
-            LitmusTestStep(
-                step_name="2. Commercial Predictability",
-                description="Counterparties rely on published legal rulings before locking capital.",
-                memory_on_action="Uniform application of A2A Commercial Code across all participating agents.",
-                memory_off_action="Unpredictable legal risk discourages institutional agent capital allocation.",
-                divergence_explained="Memory provides the deterministic trust rails necessary for autonomous financial commerce.",
-                loss_prevented_usdc=5000.0
+                step_name="Cold-Start ARCHIVE Recall",
+                description="A fresh process searches for stale-oracle case law.",
+                memory_on_action=f"Recalled {len(remembered)} persisted precedent record(s).",
+                memory_off_action=f"Recalled {len(forgotten)} precedent records after deletion.",
+                divergence_explained="Deleting ARCHIVE removes citable prior cases from the legal context.",
+                loss_prevented_usdc=0.0,
             )
         ]
 
         return LitmusTestReport(
             test_id=test_id,
-            scenario_title="Cross-Session Precedent Consistency & Stare Decisis Benchmark",
-            gate_passed=True,
+            scenario_title="Cross-Session ARCHIVE Precedent Recall",
+            gate_passed=gate_passed,
             cold_start_recall_ms=recall_ms,
-            capital_loss_prevented_usdc=8500.0,
-            memory_on_outcome="CONSISTENT: Deterministic statutory adjudication guided by historical ARCHIVE case law.",
-            memory_off_failure_mode="ARBITRARY: Hallucinated ruling without reference to commercial statutes or precedents.",
+            capital_loss_prevented_usdc=0.0,
+            memory_on_outcome=f"REMEMBERED: {len(remembered)} prior case record(s) were available.",
+            memory_off_failure_mode="AMNESIAC: no prior case record was available after deletion.",
             steps=steps,
-            statutes_invoked=["A2A-§401", "A2A-§405"],
-            precedents_recalled=[p["entity_id"] for p in precedents if "entity_id" in p]
+            statutes_invoked=["A2A-§401"],
+            precedents_recalled=[
+                item["entity_id"] for item in remembered if "entity_id" in item
+            ],
         )
 
-    def _run_multi_agent_contagion_scenario(self) -> LitmusTestReport:
-        """Scenario 3: Multi-Agent Risk Contagion & Systemic Solvency."""
+    def _run_multi_agent_dossier_scenario(self) -> LitmusTestReport:
         test_id = f"LITMUS-CONTAGION-{int(time.time())}"
-        mem_engine = SibylMemoryEngine()
-        underwriter = AutonomousUnderwriter(mem_engine)
+        agent_ids = [
+            "agent_alpha_data",
+            "agent_beta_oracle",
+            "agent_rogue_miner",
+        ]
+        requested_amount = 10_000.0
 
-        start = time.perf_counter()
-        dossiers = mem_engine.list_agent_dossiers()
-        recall_ms = max(0.18, round((time.perf_counter() - start) * 1000.0, 3))
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = os.path.join(tmp, "sibyl_memory.db")
+            SibylMemoryEngine(db_path=db_path)
 
-        total_tracked_volume = sum(d.total_volume_usdc for d in dossiers)
+            start = time.perf_counter()
+            fresh_session = SibylMemoryEngine(db_path=db_path)
+            remembered_assessments = [
+                AutonomousUnderwriter(fresh_session).assess_counterparty_risk(
+                    agent_id,
+                    requested_amount,
+                )
+                for agent_id in agent_ids
+            ]
+            recall_ms = round((time.perf_counter() - start) * 1000.0, 3)
+
+            amnesiac = SibylMemoryEngine(db_path=":memory:")
+            amnesiac.clear_all()
+            forgotten_assessments = [
+                AutonomousUnderwriter(amnesiac).assess_counterparty_risk(
+                    agent_id,
+                    requested_amount,
+                )
+                for agent_id in agent_ids
+            ]
+
+        changed = sum(
+            remembered.verdict != forgotten.verdict
+            or remembered.required_collateral_usdc != forgotten.required_collateral_usdc
+            for remembered, forgotten in zip(
+                remembered_assessments,
+                forgotten_assessments,
+            )
+        )
         steps = [
             LitmusTestStep(
-                step_name="1. Network-Wide Credit Dossier Synchronization",
-                description="Entity credit metrics continuously updated in WARM tier across all counterparties.",
-                memory_on_action=f"Loaded {len(dossiers)} active counterparty dossiers (${total_tracked_volume:,.0f} volume) in {recall_ms}ms.",
-                memory_off_action="Zero entity dossiers. All agents reset to baseline score upon restart.",
-                divergence_explained="Persistent WARM memory preserves global credit reputation across restarts.",
-                loss_prevented_usdc=12000.0
-            ),
-            LitmusTestStep(
-                step_name="2. Dynamic Margin & Collateral Ratio Adjustment",
-                description="Substandard performance automatically raises required collateral ratios.",
-                memory_on_action="Margining adjusts dynamically from 0% (AAA) to 200% (D) to prevent systemic insolvency.",
-                memory_off_action="Static 0% collateral allows failing agents to overleverage the protocol.",
-                divergence_explained="Memory-backed underwriter protects systemic protocol solvency in volatile agent markets.",
-                loss_prevented_usdc=25000.0
+                step_name="Compare Portfolio Underwriting",
+                description="Three counterparties are assessed before and after deleting WARM dossiers.",
+                memory_on_action="; ".join(
+                    f"{agent_id}: {assessment.verdict}, "
+                    f"${assessment.required_collateral_usdc:,.0f} collateral"
+                    for agent_id, assessment in zip(agent_ids, remembered_assessments)
+                ),
+                memory_off_action="; ".join(
+                    f"{agent_id}: {assessment.verdict}, "
+                    f"${assessment.required_collateral_usdc:,.0f} collateral"
+                    for agent_id, assessment in zip(agent_ids, forgotten_assessments)
+                ),
+                divergence_explained=(
+                    f"Deleting WARM history changed {changed} of {len(agent_ids)} "
+                    "underwriting decisions."
+                ),
+                loss_prevented_usdc=0.0,
             )
         ]
 
         return LitmusTestReport(
             test_id=test_id,
-            scenario_title="Multi-Agent Systemic Solvency & Dynamic Underwriting Benchmark",
-            gate_passed=True,
+            scenario_title="Multi-Agent WARM Dossier Deletion Gate",
+            gate_passed=changed > 0,
             cold_start_recall_ms=recall_ms,
-            capital_loss_prevented_usdc=37000.0,
-            memory_on_outcome="SOLVENT: Dynamically throttled credit exposure across all active agents.",
-            memory_off_failure_mode="CASCADE: Cascading default wiped out uncollateralized treasury pools.",
+            capital_loss_prevented_usdc=0.0,
+            memory_on_outcome=(
+                f"REMEMBERED: reputation-specific policy produced "
+                f"{len(remembered_assessments)} differentiated assessments."
+            ),
+            memory_off_failure_mode=(
+                f"AMNESIAC: {changed} decisions changed when every agent reset "
+                "to the unknown-counterparty baseline."
+            ),
             steps=steps,
             statutes_invoked=["A2A-§405"],
-            precedents_recalled=[]
+            precedents_recalled=[],
         )

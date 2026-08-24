@@ -14,8 +14,11 @@ if hasattr(sys.stdout, "reconfigure"):
         pass
 
 from lex_agentica.memory.engine import SibylMemoryEngine
+from lex_agentica.core.arbiter import AutonomousArbiter
 from lex_agentica.core.underwriter import AutonomousUnderwriter
+from lex_agentica.onchain.deploy import approve_settlement_token, deploy_contract
 from lex_agentica.simulator.litmus_test import LitmusBenchmarkRunner
+from lex_agentica.virtuals.acp_dual import run_acp_loop
 
 
 def main():
@@ -40,6 +43,14 @@ def main():
     underwrite_parser.add_argument("agent_id", type=str, help="Agent identifier")
     underwrite_parser.add_argument("--amount", type=float, default=5000.0, help="Mandate amount USDC")
 
+    subparsers.add_parser("deploy-escrow", help="Deploy LexEscrow to Base Sepolia")
+    approve_parser = subparsers.add_parser(
+        "approve-escrow",
+        help="Approve LexEscrow to spend Base Sepolia USDC",
+    )
+    approve_parser.add_argument("--amount", required=True, help="USDC amount to approve")
+    subparsers.add_parser("acp-seller", help="Run the live Virtuals ACP seller loop")
+
     args = parser.parse_args()
 
     if args.command == "benchmark":
@@ -51,9 +62,9 @@ def main():
         
         print(f"\n[+] Test ID: {report.test_id}")
         print(f"[+] Scenario: {report.scenario_title}")
-        print(f"[+] Gate Passed (40% Weight): {'YES (100% LOAD-BEARING)' if report.gate_passed else 'NO'}")
+        print(f"[+] Gate Passed (40% Weight): {'YES' if report.gate_passed else 'NO'}")
         print(f"[+] Cold-Start Recall Latency: {report.cold_start_recall_ms} ms (Zero Embeddings FTS5)")
-        print(f"[+] Capital Loss Prevented: ${report.capital_loss_prevented_usdc:,.2f} USDC\n")
+        print(f"[+] Monetized Decision Difference: ${report.capital_loss_prevented_usdc:,.2f} USDC\n")
         
         print("-" * 80)
         for step in report.steps:
@@ -90,6 +101,17 @@ def main():
         assessment = uw.assess_counterparty_risk(agent_id=args.agent_id, requested_mandate_amount_usdc=args.amount)
         print(f"\n[Underwriting Assessment for {assessment.agent_id}]")
         print(json.dumps(assessment.model_dump(), indent=2))
+
+    elif args.command == "deploy-escrow":
+        address = deploy_contract()
+        print(address)
+
+    elif args.command == "approve-escrow":
+        print(approve_settlement_token(args.amount))
+
+    elif args.command == "acp-seller":
+        mem = SibylMemoryEngine()
+        run_acp_loop(AutonomousArbiter(mem))
 
     else:
         parser.print_help()

@@ -12,6 +12,7 @@ before ruling, so reputation survives across fresh sessions.
 
 import logging
 import os
+import threading
 from typing import Any, Dict, Optional
 
 from lex_agentica.core.arbiter import AutonomousArbiter
@@ -25,7 +26,10 @@ ACP_CRED_ENVS = ("ACP_WALLET_PRIVATE_KEY", "ACP_WALLET_ADDRESS", "ACP_ENTITY_ID"
 
 def acp_mode() -> str:
     """Returns 'acp' or 'local'. Default local: suite green without creds."""
-    return os.environ.get(ACP_MODE_ENV, "local").strip().lower()
+    mode = os.environ.get(ACP_MODE_ENV, "local").strip().lower()
+    if mode not in {"local", "acp"}:
+        raise ValueError(f"{ACP_MODE_ENV} must be 'local' or 'acp'")
+    return mode
 
 
 def acp_enabled() -> bool:
@@ -134,6 +138,8 @@ def build_on_new_task(arbiter: Optional[AutonomousArbiter] = None):
 
 def run_acp_loop(arbiter: Optional[AutonomousArbiter] = None, on_new_task: Optional[Any] = None) -> None:
     """Starts the real Virtuals ACP job loop (mode=acp only). Blocking."""
+    if not acp_enabled():
+        raise RuntimeError(f"Set {ACP_MODE_ENV}=acp before starting the ACP seller loop")
     missing = missing_credentials()
     if missing:
         raise RuntimeError(
@@ -146,10 +152,8 @@ def run_acp_loop(arbiter: Optional[AutonomousArbiter] = None, on_new_task: Optio
         from virtuals_acp.configs.configs import BASE_SEPOLIA_ACP_X402_CONFIG_V2
     except ImportError as e:
         raise RuntimeError(
-            "virtuals-acp not installed — run: uv pip install --python .venv/bin/python 'virtuals-acp[acp]'"
+            "virtuals-acp not installed — run: uv sync --extra acp"
         ) from e
-
-    import threading
 
     from virtuals_acp.env import EnvSettings
 

@@ -9,20 +9,20 @@ interface LitmusBenchmarkProps {
 const SCENARIOS = [
   {
     id: 'RECIDIVISM',
-    name: '1. Recidivist Exploit & Capital Shield',
-    desc: 'Malicious payload in Session 1 → Fresh session underwriter enforces 200% margin ($15k USDC saved)',
-    badge: 'Statute A2A-§403'
+    name: '1. Repeat-Offender Ruling',
+    desc: 'Identical evidence yields a 45% remembered ruling versus 20% after WARM deletion',
+    badge: 'Statute A2A-§402'
   },
   {
     id: 'PRECEDENT',
     name: '2. Stare Decisis Precedent Recall',
-    desc: 'Recall ARCHIVE landmark case law across cold sessions for deterministic adjudication',
+    desc: 'Measure ARCHIVE case-law recall in a fresh process and after database deletion',
     badge: 'Statute A2A-§401'
   },
   {
     id: 'CONTAGION',
-    name: '3. Multi-Agent Contagion & Solvency',
-    desc: 'Network-wide WARM tier dossier updates prevent systemic default contagion ($37k USDC saved)',
+    name: '3. Multi-Agent Underwriting',
+    desc: 'Compare reputation-specific credit decisions against an empty WARM tier',
     badge: 'Statute A2A-§405'
   }
 ];
@@ -57,7 +57,7 @@ export const LitmusBenchmark: React.FC<LitmusBenchmarkProps> = ({ onRunLitmusTes
               </h2>
             </div>
             <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
-              Proves that deleting the Sibyl Memory Layer destroys system integrity and causes total capital loss in fresh cold-start sessions.
+              Runs measured side-by-side workflows with persisted Sibyl memory and an empty database.
             </p>
           </div>
 
@@ -124,7 +124,7 @@ export const LitmusBenchmark: React.FC<LitmusBenchmarkProps> = ({ onRunLitmusTes
           </div>
           <div className="panel-inset" style={{ padding: '0.6rem 0.85rem', display: 'flex', alignItems: 'center', gap: '0.45rem', fontSize: '0.76rem', color: 'var(--text-secondary)' }}>
             <CheckCircle2 size={15} color="var(--accent-emerald)" />
-            <span>Capital Protection Verified</span>
+            <span>Decision Divergence Measured</span>
           </div>
         </div>
       </div>
@@ -138,9 +138,9 @@ export const LitmusBenchmark: React.FC<LitmusBenchmarkProps> = ({ onRunLitmusTes
               <span style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>Litmus Gate Status</span>
               <div className="font-mono" style={{ fontSize: '1.35rem', fontWeight: 800, color: 'var(--accent-emerald)', display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
                 <ShieldCheck size={20} />
-                PASSED (100%)
+                {report.gate_passed ? 'PASSED' : 'FAILED'}
               </div>
-              <span style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>Score Weight: 40% Gate Verified</span>
+              <span style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>Computed from the current benchmark run</span>
             </div>
 
             <div className="panel" style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
@@ -153,11 +153,11 @@ export const LitmusBenchmark: React.FC<LitmusBenchmarkProps> = ({ onRunLitmusTes
             </div>
 
             <div className="panel" style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
-              <span style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>Capital Loss Prevented</span>
+              <span style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>Monetized Decision Difference</span>
               <div className="font-mono" style={{ fontSize: '1.35rem', fontWeight: 800, color: 'var(--accent-emerald)' }}>
                 ${report.capital_loss_prevented_usdc.toLocaleString()} USDC
               </div>
-              <span style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>Shielded by mandatory collateral</span>
+              <span style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>Zero when the scenario is not monetized</span>
             </div>
           </div>
 
@@ -170,7 +170,7 @@ export const LitmusBenchmark: React.FC<LitmusBenchmarkProps> = ({ onRunLitmusTes
                   <CheckCircle2 color="var(--accent-emerald)" size={18} />
                   <strong style={{ color: 'var(--accent-emerald)', fontSize: '0.95rem' }}>SIBYL MEMORY ENABLED</strong>
                 </div>
-                <span className="tag tag-emerald">SOLVENT</span>
+                <span className="tag tag-emerald">MEMORY ON</span>
               </div>
               <p style={{ fontSize: '0.84rem', color: 'var(--text-main)', lineHeight: '1.6' }}>
                 {report.memory_on_outcome}
@@ -184,7 +184,7 @@ export const LitmusBenchmark: React.FC<LitmusBenchmarkProps> = ({ onRunLitmusTes
                   <XCircle color="var(--accent-rose)" size={18} />
                   <strong style={{ color: 'var(--accent-rose)', fontSize: '0.95rem' }}>MEMORY LAYER DELETED (NO SIBYL)</strong>
                 </div>
-                <span className="tag tag-rose">EXPLOITED</span>
+                <span className="tag tag-rose">AMNESIAC</span>
               </div>
               <p style={{ fontSize: '0.84rem', color: 'var(--text-secondary)', lineHeight: '1.6' }}>
                 {report.memory_off_failure_mode}
@@ -209,9 +209,11 @@ export const LitmusBenchmark: React.FC<LitmusBenchmarkProps> = ({ onRunLitmusTes
                       <span className="tag tag-neutral" style={{ fontSize: '0.7rem' }}>Step {idx + 1}</span>
                       <strong style={{ fontSize: '0.92rem', color: 'var(--text-main)' }}>{step.step_name}</strong>
                     </div>
-                    <span className="font-mono" style={{ fontSize: '0.76rem', color: 'var(--accent-emerald)', fontWeight: 700, background: 'var(--accent-emerald-subtle)', padding: '0.15rem 0.5rem', borderRadius: '4px', border: '1px solid var(--accent-emerald-border)' }}>
-                      +${step.loss_prevented_usdc.toLocaleString()} USDC Saved
-                    </span>
+                    {step.loss_prevented_usdc > 0 && (
+                      <span className="font-mono" style={{ fontSize: '0.76rem', color: 'var(--accent-emerald)', fontWeight: 700, background: 'var(--accent-emerald-subtle)', padding: '0.15rem 0.5rem', borderRadius: '4px', border: '1px solid var(--accent-emerald-border)' }}>
+                        ${step.loss_prevented_usdc.toLocaleString()} USDC Award Difference
+                      </span>
+                    )}
                   </div>
 
                   <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>{step.description}</p>

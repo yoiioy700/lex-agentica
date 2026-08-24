@@ -53,6 +53,7 @@ export interface CaseRuling {
   legal_rationale: string;
   cited_statutes: string[];
   cited_precedents: string[];
+  decision_proof_hash: string;
   onchain_tx_hash?: string;
   adjudicated_at: string;
 }
@@ -110,13 +111,16 @@ export interface LitmusTestReport {
 
 export interface BaseOnchainTxReceipt {
   tx_hash: string;
-  block_number: number;
+  block_number?: number;
   chain_id: number;
   network_name: string;
-  contract_address: string;
+  contract_address?: string;
   event_name: string;
-  gas_used: number;
-  explorer_url: string;
+  gas_used?: number;
+  explorer_url?: string;
+  calldata_hash?: string;
+  mode: 'mock' | 'live';
+  status: 'SIMULATED' | 'CONFIRMED';
   timestamp: string;
 }
 
@@ -138,7 +142,8 @@ export interface SystemStatus {
   partner_multipliers: {
     base_multiplier: number;
     virtuals_multiplier: number;
-    total_effective_multiplier: number;
+    target_multiplier: number;
+    configured_multiplier: number;
   };
   load_bearing_gate: {
     status: string;
@@ -146,5 +151,14 @@ export interface SystemStatus {
   };
   memory_tier_counts: Record<string, number>;
   total_records: number;
-  base_sepolia_contract: string;
+  base_sepolia_contract?: string;
+  onchain: {
+    mode: 'mock' | 'live';
+    ready: boolean;
+    code_verified: boolean;
+  };
+  acp: {
+    mode: 'local' | 'acp';
+    credentials_ready: boolean;
+  };
 }

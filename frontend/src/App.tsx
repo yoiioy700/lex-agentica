@@ -14,8 +14,16 @@ import type {
   LitmusTestReport
 } from './types';
 
-const API_BASE = 'http://127.0.0.1:8000';
-const WS_BASE = 'ws://127.0.0.1:8000';
+const configuredApiBase = import.meta.env.VITE_API_BASE_URL?.trim();
+const API_BASE = (
+  configuredApiBase
+  || (import.meta.env.DEV ? 'http://127.0.0.1:8000' : window.location.origin)
+).replace(/\/$/, '');
+const configuredWsBase = import.meta.env.VITE_WS_BASE_URL?.trim();
+const WS_BASE = (
+  configuredWsBase
+  || API_BASE.replace(/^http/, 'ws')
+).replace(/\/$/, '');
 
 export function App() {
   const [activeTab, setActiveTab] = useState<string>('courtroom');
@@ -117,7 +125,7 @@ export function App() {
           setWsConnected(false);
           ws?.close();
         };
-      } catch (e) {
+      } catch {
         setWsConnected(false);
       }
     };
@@ -136,17 +144,18 @@ export function App() {
 
   const handleToggleSimulation = async () => {
     try {
-      if (isSimulating) {
-        await fetch(`${API_BASE}/api/simulation/stop`, { method: 'POST' });
-        setIsSimulating(false);
-      } else {
-        await fetch(`${API_BASE}/api/simulation/start`, {
+      const res = isSimulating
+        ? await fetch(`${API_BASE}/api/simulation/stop`, { method: 'POST' })
+        : await fetch(`${API_BASE}/api/simulation/start`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ interval_seconds: 3.0 })
         });
-        setIsSimulating(true);
+      if (!res.ok) {
+        throw new Error(`Simulation control failed with status ${res.status}`);
       }
+      const data = await res.json();
+      setIsSimulating(Boolean(data.simulation_running));
       fetchData();
     } catch (e) {
       console.error('Failed to toggle simulation:', e);
@@ -156,15 +165,16 @@ export function App() {
   const handleStepSimulation = async () => {
     try {
       const res = await fetch(`${API_BASE}/api/simulation/step`, { method: 'POST' });
-      if (res.ok) {
-        const data = await res.json();
-        if (data.step_result) {
-          setLatestLiveEvent({
-            event_type: data.step_result.event_type,
-            description: data.step_result.description,
-            timestamp: data.step_result.timestamp
-          });
-        }
+      if (!res.ok) {
+        throw new Error(`Simulation step failed with status ${res.status}`);
+      }
+      const data = await res.json();
+      if (data.step_result) {
+        setLatestLiveEvent({
+          event_type: data.step_result.event_type,
+          description: data.step_result.description,
+          timestamp: data.step_result.timestamp
+        });
       }
       fetchData();
     } catch (e) {
@@ -192,7 +202,16 @@ export function App() {
     return { results: [], search_ms: 0.9 };
   };
 
-  const handleAdjudicate = async (payload: any) => {
+  const handleAdjudicate = async (payload: {
+    mandate_id: string;
+    plaintiff_agent_id: string;
+    defendant_agent_id: string;
+    reason: string;
+    alleged_breach_code: string;
+    actual_latency_ms: number;
+    actual_accuracy_pct: number;
+    has_malicious_payload: boolean;
+  }) => {
     const res = await fetch(`${API_BASE}/api/disputes/adjudicate`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -200,6 +219,29 @@ export function App() {
     });
     if (!res.ok) {
       throw new Error(`Adjudication failed: backend returned ${res.status}. Memory-backed arbitration requires the Sibyl backend to be running.`);
+    }
+    const data = await res.json();
+    fetchData();
+    return data;
+  };
+
+  const handleCreateMandate = async (payload: {
+    title: string;
+    buyer_agent_id: string;
+    worker_agent_id: string;
+    amount_usdc: number;
+    category: string;
+    max_latency_ms: number;
+    required_accuracy_pct: number;
+  }) => {
+    const res = await fetch(`${API_BASE}/api/mandates`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    if (!res.ok) {
+      const errorBody = await res.text();
+      throw new Error(`Mandate creation failed: ${res.status} ${errorBody}`);
     }
     const data = await res.json();
     fetchData();
@@ -306,7 +348,11 @@ export function App() {
         )}
 
         {activeTab === 'courtroom' && (
-          <CourtroomSandbox onAdjudicate={handleAdjudicate} />
+          <CourtroomSandbox
+            onCreateMandate={handleCreateMandate}
+            onAdjudicate={handleAdjudicate}
+            onchainMode={systemStatus?.onchain.mode || 'mock'}
+          />
         )}
 
         {activeTab === 'memory' && (
@@ -331,8 +377,10 @@ export function App() {
           <OnchainFeed
             transactions={transactions}
             acpMessages={acpMessages}
-            contractAddress={systemStatus?.base_sepolia_contract || '0x8453c9E412A4589d1469D5b1E697334701235Eb7'}
-          />
+            contractAddress={systemStatus?.base_sepolia_contract}
+            onchainStatus={systemStatus?.onchain}
+            acpStatus={systemStatus?.acp}
+            />
         )}
       </main>
 

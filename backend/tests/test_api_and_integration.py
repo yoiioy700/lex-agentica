@@ -25,9 +25,20 @@ class TestApiAndIntegration:
         assert resp.status_code == 200
         data = resp.json()
         assert data["status"] == "OPERATIONAL"
-        assert data["partner_multipliers"]["total_effective_multiplier"] == 1.25
-        assert data["load_bearing_gate"]["status"] == "VERIFIED"
+        assert data["partner_multipliers"]["target_multiplier"] == 1.25
+        assert data["partner_multipliers"]["configured_multiplier"] == 1.0
+        assert data["load_bearing_gate"]["status"] == "IMPLEMENTED"
         assert "HOT" in data["memory_tier_counts"]
+        assert data["onchain"] == {
+            "mode": "mock",
+            "ready": True,
+            "code_verified": False,
+        }
+        assert data["acp"] == {
+            "mode": "local",
+            "credentials_ready": False,
+        }
+        assert data["base_sepolia_contract"] is None
 
     def test_memory_search_and_tiers_endpoints(self):
         # 1. Fetch tiers
@@ -80,7 +91,10 @@ class TestApiAndIntegration:
         mandate_data = create_resp.json()
         mandate_id = mandate_data["mandate"]["mandate_id"]
         assert mandate_data["onchain_receipt"]["event_name"] == "MandateCreated"
-        assert mandate_data["onchain_receipt"]["tx_hash"].startswith("0x")
+        assert mandate_data["onchain_receipt"]["tx_hash"].startswith("sim_")
+        assert mandate_data["onchain_receipt"]["mode"] == "mock"
+        assert mandate_data["onchain_receipt"]["status"] == "SIMULATED"
+        assert mandate_data["onchain_receipt"]["explorer_url"] is None
         assert mandate_data["acp_packet"]["protocol_version"] == "ACP/2.0"
 
         # 2. Verify it is stored in HOT memory tier
@@ -108,7 +122,10 @@ class TestApiAndIntegration:
         assert ruling["ruling_type"] == RulingType.PLAINTIFF_FULL_REFUND.value
         assert ruling["slash_percentage"] == 100.0
         assert ruling["plaintiff_award_usdc"] == 3000.0
+        assert ruling["onchain_tx_hash"] is None
+        assert ruling["decision_proof_hash"].startswith("0x")
         assert disp_data["onchain_receipt"]["event_name"] == "DisputeResolved"
+        assert disp_data["onchain_receipt"]["mode"] == "mock"
 
         # 4. Check on-chain transactions feed
         tx_resp = client.get("/api/onchain/transactions")
@@ -144,7 +161,7 @@ class TestApiAndIntegration:
         # Scenario 1: Recidivism
         rep_1 = runner.run_benchmark("RECIDIVISM")
         assert rep_1.gate_passed is True
-        assert rep_1.capital_loss_prevented_usdc >= 10000.0
+        assert rep_1.capital_loss_prevented_usdc == 2500.0
         assert len(rep_1.steps) == 3
 
         # Scenario 2: Precedent
@@ -155,7 +172,7 @@ class TestApiAndIntegration:
         # Scenario 3: Contagion
         rep_3 = runner.run_benchmark("CONTAGION")
         assert rep_3.gate_passed is True
-        assert rep_3.capital_loss_prevented_usdc >= 20000.0
+        assert rep_3.capital_loss_prevented_usdc == 0.0
 
     def test_economy_simulation_endpoints(self):
         # 1. Check initial simulation status

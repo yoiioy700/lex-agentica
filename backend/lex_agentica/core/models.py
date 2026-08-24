@@ -84,6 +84,7 @@ class CaseRuling(BaseModel):
     legal_rationale: str
     cited_statutes: List[str] = Field(default_factory=list)
     cited_precedents: List[str] = Field(default_factory=list)
+    decision_proof_hash: str
     onchain_tx_hash: Optional[str] = None
     adjudicated_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
 

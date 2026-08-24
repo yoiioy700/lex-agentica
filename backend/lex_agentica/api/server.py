@@ -1,11 +1,13 @@
 import asyncio
+from datetime import datetime, timedelta, timezone
 import json
+import os
 import time
 import uuid
 from typing import Any, Dict, List, Optional
 from fastapi import Depends, FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from lex_agentica.core.arbiter import AutonomousArbiter
 from lex_agentica.core.models import (
@@ -22,6 +24,7 @@ from lex_agentica.onchain.escrow_client import BaseEscrowClient, BaseOnchainTxRe
 from lex_agentica.simulator.economy_simulation import AutonomousEconomySimulator, SimulationStatus
 from lex_agentica.simulator.litmus_test import LitmusBenchmarkRunner
 from lex_agentica.virtuals.acp import VirtualsACPCoordinator, ACPMessageType
+from lex_agentica.virtuals.acp_dual import acp_mode, missing_credentials
 from lex_agentica.api.x402 import require_exact_payment
 
 
@@ -61,9 +64,17 @@ app = FastAPI(
 )
 
 # Enable CORS for local web dashboard
+cors_origins = [
+    origin.strip()
+    for origin in os.getenv(
+        "LEX_CORS_ORIGINS",
+        "http://localhost:5173,http://127.0.0.1:5173",
+    ).split(",")
+    if origin.strip()
+]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=cors_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -93,10 +104,11 @@ class CreateMandateRequest(BaseModel):
     title: str
     buyer_agent_id: str
     worker_agent_id: str
-    amount_usdc: float
+    amount_usdc: float = Field(gt=0)
     category: str = "DATA_ORACLE"
-    max_latency_ms: int = 3000
-    required_accuracy_pct: float = 98.0
+    max_latency_ms: int = Field(default=3000, gt=0)
+    required_accuracy_pct: float = Field(default=98.0, ge=0, le=100)
+    deadline_days: int = Field(default=7, ge=1, le=365)
 
 
 class FileDisputeRequest(BaseModel):
@@ -112,12 +124,12 @@ class FileDisputeRequest(BaseModel):
 
 class AssessRiskRequest(BaseModel):
     agent_id: str
-    amount_usdc: float
+    amount_usdc: float = Field(gt=0)
     category: str = "GENERAL"
 
 
 class SimulationControlRequest(BaseModel):
-    interval_seconds: float = 3.5
+    interval_seconds: float = Field(default=3.5, ge=0.5, le=60)
 
 
 @app.websocket("/ws/live")
@@ -144,15 +156,35 @@ def get_system_status():
         "partner_multipliers": {
             "base_multiplier": 1.15,
             "virtuals_multiplier": 1.10,
-            "total_effective_multiplier": 1.25
+            "target_multiplier": 1.25,
+            "configured_multiplier": round(
+                1.0
+                + (0.15 if escrow_client.mode.value == "live" else 0.0)
+                + (
+                    0.10
+                    if acp_mode() == "acp" and not missing_credentials()
+                    else 0.0
+                ),
+                2,
+            ),
         },
         "load_bearing_gate": {
-            "status": "VERIFIED",
-            "score_weight": "40%"
+            "status": "IMPLEMENTED",
+            "score_weight": "40%",
+            "proof": "Run POST /api/litmus/run or backend/tests/test_ablation.py",
         },
         "memory_tier_counts": counts,
         "total_records": sum(counts.values()),
         "base_sepolia_contract": escrow_client.contract_address,
+        "onchain": {
+            "mode": escrow_client.mode.value,
+            "ready": escrow_client.ready,
+            "code_verified": escrow_client.code_verified,
+        },
+        "acp": {
+            "mode": acp_mode(),
+            "credentials_ready": not missing_credentials(),
+        },
         "simulation_running": sim_status.is_running,
         "total_events_generated": sim_status.total_events_generated
     }
@@ -225,7 +257,9 @@ def create_mandate(req: CreateMandateRequest):
             max_latency_ms=req.max_latency_ms,
             required_accuracy_pct=req.required_accuracy_pct
         ),
-        deadline_ts="2026-08-31T23:59:59Z",
+        deadline_ts=(
+            datetime.now(timezone.utc) + timedelta(days=req.deadline_days)
+        ).isoformat(),
         status=MandateStatus.ACTIVE
     )
     
@@ -244,9 +278,17 @@ def create_mandate(req: CreateMandateRequest):
         payload={"mandate_id": mandate_id, "amount_usdc": req.amount_usdc, "tx_hash": tx_receipt.tx_hash}
     )
     
+    settlement_label = (
+        "confirmed on Base Sepolia"
+        if tx_receipt.mode.value == "live"
+        else "simulated locally"
+    )
     event_data = {
         "event_type": "MANDATE_CREATED",
-        "description": f"New mandate {mandate_id} created for {req.worker_agent_id} (${req.amount_usdc:,.0f} USDC).",
+        "description": (
+            f"New mandate {mandate_id} created for {req.worker_agent_id} "
+            f"(${req.amount_usdc:,.0f} USDC); escrow {settlement_label}."
+        ),
         "mandate": mandate.model_dump(),
         "onchain_receipt": tx_receipt.model_dump()
     }
@@ -265,6 +307,14 @@ def adjudicate_dispute(req: FileDisputeRequest):
     # Retrieve mandate or build virtual mandate
     mandate = memory_engine.get_hot_mandate(req.mandate_id)
     if not mandate:
+        if escrow_client.mode.value == "live":
+            raise HTTPException(
+                status_code=404,
+                detail=(
+                    "Live adjudication requires an existing on-chain mandate. "
+                    "Create the mandate before filing the dispute."
+                ),
+            )
         mandate = Mandate(
             mandate_id=req.mandate_id,
             buyer_agent_id=req.plaintiff_agent_id,
@@ -272,7 +322,7 @@ def adjudicate_dispute(req: FileDisputeRequest):
             title=f"Mandate {req.mandate_id}",
             amount_usdc=2500.0,
             sla=SLA(category="DATA_ORACLE", max_latency_ms=3000, required_accuracy_pct=95.0),
-            deadline_ts="2026-08-31T23:59:59Z"
+            deadline_ts=(datetime.now(timezone.utc) + timedelta(days=7)).isoformat(),
         )
     
     claim = DisputeClaim(
@@ -306,12 +356,26 @@ def adjudicate_dispute(req: FileDisputeRequest):
         case_id=ruling.case_id,
         slash_percentage=ruling.slash_percentage,
         plaintiff_award=ruling.plaintiff_award_usdc,
-        defendant_award=ruling.defendant_award_usdc
+        defendant_award=ruling.defendant_award_usdc,
+        ruling_hash=ruling.decision_proof_hash,
     )
+    if onchain_receipt.mode.value == "live":
+        ruling.onchain_tx_hash = onchain_receipt.tx_hash
+        mandate.settlement_tx_hash = onchain_receipt.tx_hash
+        memory_engine.archive_case_ruling(ruling)
+        memory_engine.put_hot_mandate(mandate)
     
+    settlement_label = (
+        "settled on Base Sepolia"
+        if onchain_receipt.mode.value == "live"
+        else "simulated locally"
+    )
     event_data = {
         "event_type": "DISPUTE_SLASHED",
-        "description": f"Docket {ruling.case_id} settled on Base Sepolia. {ruling.slash_percentage}% slashed.",
+        "description": (
+            f"Docket {ruling.case_id} {settlement_label}. "
+            f"{ruling.slash_percentage}% slashed."
+        ),
         "ruling": ruling.model_dump(),
         "onchain_receipt": onchain_receipt.model_dump()
     }
@@ -341,6 +405,11 @@ def run_litmus_test(scenario: str = Query("RECIDIVISM")) -> LitmusTestReport:
 
 @app.post("/api/simulation/start")
 def start_simulation(req: SimulationControlRequest = SimulationControlRequest()):
+    if escrow_client.mode.value == "live":
+        raise HTTPException(
+            status_code=409,
+            detail="Autonomous traffic simulation is disabled in live chain mode.",
+        )
     simulator.start(interval_seconds=req.interval_seconds)
     return {"status": "SUCCESS", "simulation_running": True, "interval_seconds": req.interval_seconds}
 
@@ -358,6 +427,11 @@ def get_simulation_status() -> SimulationStatus:
 
 @app.post("/api/simulation/step")
 def step_simulation():
+    if escrow_client.mode.value == "live":
+        raise HTTPException(
+            status_code=409,
+            detail="Autonomous traffic simulation is disabled in live chain mode.",
+        )
     step_result = simulator.step()
     return {"status": "SUCCESS", "step_result": step_result}
 

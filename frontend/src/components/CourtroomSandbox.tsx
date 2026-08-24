@@ -1,8 +1,25 @@
 import React, { useState } from 'react';
 import { Scale, Gavel, CheckCircle2, Lock, ExternalLink, FileText, AlertTriangle, ShieldAlert } from 'lucide-react';
-import type { CaseRuling } from '../types';
+import type {
+  BaseOnchainTxReceipt,
+  CaseRuling,
+  CreditDossier,
+  Mandate
+} from '../types';
 
 interface CourtroomSandboxProps {
+  onCreateMandate: (payload: {
+    title: string;
+    buyer_agent_id: string;
+    worker_agent_id: string;
+    amount_usdc: number;
+    category: string;
+    max_latency_ms: number;
+    required_accuracy_pct: number;
+  }) => Promise<{
+    mandate: Mandate;
+    onchain_receipt: BaseOnchainTxReceipt;
+  }>;
   onAdjudicate: (payload: {
     mandate_id: string;
     plaintiff_agent_id: string;
@@ -12,7 +29,12 @@ interface CourtroomSandboxProps {
     actual_latency_ms: number;
     actual_accuracy_pct: number;
     has_malicious_payload: boolean;
-  }) => Promise<{ ruling: CaseRuling; onchain_receipt: any; updated_worker_dossier: any }>;
+  }) => Promise<{
+    ruling: CaseRuling;
+    onchain_receipt: BaseOnchainTxReceipt;
+    updated_worker_dossier: CreditDossier;
+  }>;
+  onchainMode: 'mock' | 'live';
 }
 
 const BREACH_SCENARIOS = [
@@ -50,18 +72,55 @@ const BREACH_SCENARIOS = [
   }
 ];
 
-export const CourtroomSandbox: React.FC<CourtroomSandboxProps> = ({ onAdjudicate }) => {
+export const CourtroomSandbox: React.FC<CourtroomSandboxProps> = ({
+  onCreateMandate,
+  onAdjudicate,
+  onchainMode
+}) => {
   const [selectedBuyer, setSelectedBuyer] = useState('agent_client_apex');
   const [selectedWorker, setSelectedWorker] = useState('agent_rogue_miner');
   const [amountUsdc, setAmountUsdc] = useState(2500);
   const [slaCategory, setSlaCategory] = useState('DATA_ORACLE');
   const [breachScenario, setBreachScenario] = useState<string>('MALICIOUS');
+  const [isCreating, setIsCreating] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [mandateId, setMandateId] = useState<string | null>(null);
+  const [creationReceipt, setCreationReceipt] = useState<BaseOnchainTxReceipt | null>(null);
   const [latestRuling, setLatestRuling] = useState<CaseRuling | null>(null);
-  const [onchainReceipt, setOnchainReceipt] = useState<any>(null);
+  const [onchainReceipt, setOnchainReceipt] = useState<BaseOnchainTxReceipt | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const handleCreateMandate = async () => {
+    setIsCreating(true);
+    setErrorMessage(null);
+    try {
+      const result = await onCreateMandate({
+        title: `${slaCategory} arbitration escrow`,
+        buyer_agent_id: selectedBuyer,
+        worker_agent_id: selectedWorker,
+        amount_usdc: amountUsdc,
+        category: slaCategory,
+        max_latency_ms: 2000,
+        required_accuracy_pct: 98.0
+      });
+      setMandateId(result.mandate.mandate_id);
+      setCreationReceipt(result.onchain_receipt);
+      setLatestRuling(null);
+      setOnchainReceipt(null);
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : 'Mandate creation failed');
+    } finally {
+      setIsCreating(false);
+    }
+  };
 
   const handleSimulateDispute = async () => {
+    if (!mandateId) {
+      setErrorMessage('Create an escrow mandate before adjudication.');
+      return;
+    }
     setIsSubmitting(true);
+    setErrorMessage(null);
     try {
       let reason = '';
       let breachCode = 'A2A-§401';
@@ -90,7 +149,7 @@ export const CourtroomSandbox: React.FC<CourtroomSandboxProps> = ({ onAdjudicate
       }
 
       const res = await onAdjudicate({
-        mandate_id: `MANDATE-${Date.now()}`,
+        mandate_id: mandateId,
         plaintiff_agent_id: selectedBuyer,
         defendant_agent_id: selectedWorker,
         reason,
@@ -102,8 +161,8 @@ export const CourtroomSandbox: React.FC<CourtroomSandboxProps> = ({ onAdjudicate
 
       setLatestRuling(res.ruling);
       setOnchainReceipt(res.onchain_receipt);
-    } catch (e) {
-      console.error(e);
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : 'Adjudication failed');
     } finally {
       setIsSubmitting(false);
     }
@@ -132,6 +191,7 @@ export const CourtroomSandbox: React.FC<CourtroomSandboxProps> = ({ onAdjudicate
             <select
               className="input-control font-mono"
               value={selectedBuyer}
+              disabled={Boolean(mandateId)}
               onChange={(e) => setSelectedBuyer(e.target.value)}
             >
               <option value="agent_client_apex">agent_client_apex (Apex Treasury Fund)</option>
@@ -146,6 +206,7 @@ export const CourtroomSandbox: React.FC<CourtroomSandboxProps> = ({ onAdjudicate
             <select
               className="input-control font-mono"
               value={selectedWorker}
+              disabled={Boolean(mandateId)}
               onChange={(e) => setSelectedWorker(e.target.value)}
             >
               <option value="agent_rogue_miner">agent_rogue_miner (Rogue Sub-LLM Miner — Rating CCC)</option>
@@ -164,6 +225,7 @@ export const CourtroomSandbox: React.FC<CourtroomSandboxProps> = ({ onAdjudicate
                 type="number"
                 className="input-control font-mono"
                 value={amountUsdc}
+                disabled={Boolean(mandateId)}
                 onChange={(e) => setAmountUsdc(Number(e.target.value))}
               />
               <div style={{ display: 'flex', gap: '0.3rem', marginTop: '0.35rem' }}>
@@ -171,6 +233,7 @@ export const CourtroomSandbox: React.FC<CourtroomSandboxProps> = ({ onAdjudicate
                   <button
                     key={v}
                     type="button"
+                    disabled={Boolean(mandateId)}
                     onClick={() => setAmountUsdc(v)}
                     className="btn btn-ghost"
                     style={{ padding: '0.15rem 0.4rem', fontSize: '0.68rem', fontFamily: 'var(--font-mono)' }}
@@ -188,6 +251,7 @@ export const CourtroomSandbox: React.FC<CourtroomSandboxProps> = ({ onAdjudicate
               <select
                 className="input-control"
                 value={slaCategory}
+                disabled={Boolean(mandateId)}
                 onChange={(e) => setSlaCategory(e.target.value)}
               >
                 <option value="DATA_ORACLE">DATA_ORACLE</option>
@@ -240,16 +304,62 @@ export const CourtroomSandbox: React.FC<CourtroomSandboxProps> = ({ onAdjudicate
           </div>
         </div>
 
-        {/* Adjudicate Trigger Button */}
-        <button
-          onClick={handleSimulateDispute}
-          disabled={isSubmitting}
-          className="btn btn-primary"
-          style={{ width: '100%', padding: '0.75rem', fontSize: '0.88rem' }}
-        >
-          <Gavel size={16} />
-          {isSubmitting ? 'Consulting Reference Statutes & Precedents...' : 'Adjudicate with Sibyl 5-Tier Memory'}
-        </button>
+        {errorMessage && (
+          <div className="panel-inset" style={{ color: 'var(--accent-rose)', padding: '0.65rem 0.8rem', fontSize: '0.78rem' }}>
+            {errorMessage}
+          </div>
+        )}
+
+        {!mandateId ? (
+          <button
+            onClick={handleCreateMandate}
+            disabled={isCreating}
+            className="btn btn-primary"
+            style={{ width: '100%', padding: '0.75rem', fontSize: '0.88rem' }}
+          >
+            <Lock size={16} />
+            {isCreating
+              ? 'Creating Escrow Mandate...'
+              : onchainMode === 'live'
+                ? 'Create Mandate on Base Sepolia'
+                : 'Create Simulated Escrow Mandate'}
+          </button>
+        ) : (
+          <>
+            <div className="panel-inset" style={{ padding: '0.65rem 0.8rem', fontSize: '0.76rem' }}>
+              <div className="font-mono" style={{ color: 'var(--text-main)' }}>{mandateId}</div>
+              <div style={{ color: creationReceipt?.mode === 'live' ? 'var(--accent-emerald)' : 'var(--accent-amber)', marginTop: '0.25rem' }}>
+                {creationReceipt?.mode === 'live'
+                  ? 'Principal locked on Base Sepolia'
+                  : 'Escrow creation simulated locally'}
+              </div>
+            </div>
+            <button
+              onClick={handleSimulateDispute}
+              disabled={isSubmitting}
+              className="btn btn-primary"
+              style={{ width: '100%', padding: '0.75rem', fontSize: '0.88rem' }}
+            >
+              <Gavel size={16} />
+              {isSubmitting ? 'Consulting Reference Statutes & Precedents...' : 'Adjudicate with Sibyl 5-Tier Memory'}
+            </button>
+            {latestRuling && (
+              <button
+                onClick={() => {
+                  setMandateId(null);
+                  setCreationReceipt(null);
+                  setLatestRuling(null);
+                  setOnchainReceipt(null);
+                  setErrorMessage(null);
+                }}
+                className="btn btn-ghost"
+                style={{ width: '100%', padding: '0.55rem', fontSize: '0.78rem' }}
+              >
+                Start New Mandate
+              </button>
+            )}
+          </>
+        )}
       </div>
 
       {/* Right Column: Case Law Adjudication Output */}
@@ -383,19 +493,27 @@ export const CourtroomSandbox: React.FC<CourtroomSandboxProps> = ({ onAdjudicate
             {/* Onchain Settlement Receipt */}
             {onchainReceipt && (
               <div className="panel-raised" style={{ padding: '0.75rem 1rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '0.78rem' }}>
-                <span style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', color: 'var(--accent-emerald)', fontWeight: 600 }}>
+                <span style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', color: onchainReceipt.mode === 'live' ? 'var(--accent-emerald)' : 'var(--accent-amber)', fontWeight: 600 }}>
                   <Lock size={14} />
-                  Base Sepolia Slashed & Settled
+                  {onchainReceipt.mode === 'live'
+                    ? 'Base Sepolia Slashed & Settled'
+                    : 'Slashing Simulated Locally'}
                 </span>
-                <a
-                  href={onchainReceipt.explorer_url}
-                  target="_blank"
-                  rel="noreferrer"
-                  style={{ color: 'var(--accent-primary)', textDecoration: 'none', display: 'flex', alignItems: 'center', gap: '0.3rem', fontFamily: 'var(--font-mono)' }}
-                >
-                  <span>{onchainReceipt.tx_hash.slice(0, 14)}...</span>
-                  <ExternalLink size={12} />
-                </a>
+                {onchainReceipt.explorer_url ? (
+                  <a
+                    href={onchainReceipt.explorer_url}
+                    target="_blank"
+                    rel="noreferrer"
+                    style={{ color: 'var(--accent-primary)', textDecoration: 'none', display: 'flex', alignItems: 'center', gap: '0.3rem', fontFamily: 'var(--font-mono)' }}
+                  >
+                    <span>{onchainReceipt.tx_hash.slice(0, 14)}...</span>
+                    <ExternalLink size={12} />
+                  </a>
+                ) : (
+                  <span className="font-mono" style={{ color: 'var(--text-muted)' }}>
+                    {onchainReceipt.tx_hash.slice(0, 18)}...
+                  </span>
+                )}
               </div>
             )}
           </div>

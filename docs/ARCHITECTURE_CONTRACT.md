@@ -4,41 +4,45 @@
 
 ```mermaid
 flowchart LR
-    A[FastAPI route handler] --> B[AutonomousArbiter.adjudicate_dispute]
-    B --> C[engine.get_agent_dossier]
-    C --> D[Sibyl Memory SQLite + FTS5]
-    D --> E[dossier returned]
-    E --> F[adjudicate based on dossier]
-    F --> G[engine.save_agent_dossier]
+    A[Fresh API or ACP session] --> B[AutonomousArbiter]
+    B --> C[get_agent_dossier]
+    C --> D[Sibyl WARM memory]
+    D --> E[defaults + dispute losses]
+    E --> F[repeat-offender adjustment]
+    F --> G[CaseRuling + decision proof]
+    G --> H[save_agent_dossier]
+    G --> I[Base live settlement or explicit simulation]
 ```
 
-## Load-bearing calls
+## Load-bearing behavior
 
-| Call | File | Line | What breaks without memory |
-|---|---|---|---|
-| `get_agent_dossier(agent_id)` | `lex_agentica/memory/engine.py` | 351 | Arbiter returns default 750-score ruling — no reputation history across sessions |
-| `save_agent_dossier(dossier)` | `lex_agentica/memory/engine.py` | 324 | Post-ruling dossier update lost on restart; next cold session can't see default counts |
-| `get_state(key)` → `Mandate.model_validate(payload)` | `lex_agentica/memory/engine.py` | 307-308 | Hot mandates don't survive restart — e2e settlement broken |
-| `search_all_tiers(query)` | `lex_agentica/memory/engine.py` | 379 | Litmus benchmark gate (40%) fails — precedent recall returns zero |
-| FTS5 `search` | `lex_agentica/memory/engine.py` | 363 | All cold-start recall latencies jump to ∞; memory-deletion litmus scenario fails |
+| Memory operation | Consumer | Observable consequence |
+|---|---|---|
+| `get_agent_dossier` | Arbiter | Prior defaults aggravate a partial breach by up to 25 percentage points. |
+| `save_agent_dossier` | Arbiter | The next fresh session sees the updated default/dispute history. |
+| `get_agent_dossier` | Underwriter | Credit rating changes rejection, collateral ratio, and risk premium. |
+| `search_precedents` / `search_statutes` | Arbiter | Legal rationale and citations survive process restarts. |
+| `put_hot_mandate` / `get_hot_mandate` | API | Active mandate state survives beyond the request that created it. |
 
-## Deletion test
+## Automated deletion gate
 
+`backend/tests/test_ablation.py` uses a temporary database and never touches the developer database:
+
+1. Engine A persists a repeat-offender dossier.
+2. A fresh Engine B recalls it and returns a 45% slash for the partial breach.
+3. The test deletes the database.
+4. A fresh Engine C has no dossier and returns the baseline 20% slash.
+
+```bash
+cd backend
+uv run pytest tests/test_ablation.py -q
 ```
-rm data/sibyl_memory.db
-pytest tests/ -q  # must show FAILURES in specific tests
-```
 
-Tests that MUST fail after deletion:
-- `tests/test_arbiter_and_underwriter.py::test_dossier_affects_ruling`
-- `tests/test_memory.py` (all, memory engine cannot init)
-- `tests/test_api_and_integration.py::test_create_mandate_and_onchain_settlement_e2e`
-- `tests/test_acp_dual.py::test_evaluation_routes_through_arbiter_and_reads_dossier`
-- `tests/test_x402.py::test_paid_request_verifies_and_settles`
+The core proof is not “the database process crashes.” The proof is that the application still runs after memory deletion but makes a materially different, less informed legal decision.
 
-## Cold-start evidence
+## Settlement evidence contract
 
-A fresh Python process (no conversation history, no in-memory cache) that:
-1. Initializes `SibylMemoryEngine()` — database file already exists from prior run
-2. Calls `get_agent_dossier("agent_alpha_data")` — returns dossier with correct `total_deals` from prior arbitration
-3. Feeds that dossier into `AutonomousArbiter.adjudicate_dispute()` — ruling differs from default-dossier ruling
+- `CaseRuling.decision_proof_hash` is a deterministic legal-decision proof.
+- `CaseRuling.onchain_tx_hash` is populated only after a live transaction is mined.
+- Mock receipts use a `sim_` identifier and never expose a BaseScan URL.
+- Live mode validates Base Sepolia chain ID, verifies contract bytecode, waits for receipt status `1`, and exposes the real hash, block, gas, and explorer URL.

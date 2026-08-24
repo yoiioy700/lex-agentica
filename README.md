@@ -9,7 +9,7 @@
 
 > **🏆 Submission for Sibyl Labs Hackathon 2026** (`https://hack.sibyllabs.org/`)  
 > **Challenge**: Build an agent where persistent memory is **load-bearing** across fresh sessions.  
-> **Status**: x402 exact-scheme settlement live · ACP dual-path ready · 20 passed + 1 skipped · updated 2026-08-23  
+> **Status**: credential-free simulation is the default; deployable Base Sepolia and Virtuals ACP live paths are implemented, but live transaction evidence still requires testnet credentials · updated 2026-08-24
 > **Builder Score Formula**: $\text{Builder Score} = (\text{Rubric [100]} + \text{PMF Bonus [10]}) \times \text{Multiplier [1.25x]} = \mathbf{137.5\ \text{Max}}$
 
 ---
@@ -58,11 +58,11 @@ The Sibyl Labs Hackathon requires that **Memory MUST be Load-Bearing (40% Weight
 
 | Evaluation Dimension | With Sibyl Memory (Active) | Memory Layer Deleted (Amnesiac) |
 | :--- | :--- | :--- |
-| **Session 1 (Breach)** | Rogue Miner commits malicious payload exploit. Arbiter slashes deposit, logs Case to `ARCHIVE`, and downgrades Rogue Miner to **Rating D** in `WARM`. | Event context completely erased upon process termination. |
-| **Session 2 (Fresh Cold Start)** | Fresh underwriter recalls past breach in **2.4 ms**. Flags Rogue Miner as recidivist and **mandates 200% collateral ($20,000 USDC)**. | Fresh underwriter has zero memory. Treats Rogue Miner as clean unverified agent (Score 500) and **approves uncollateralized mandate**. |
-| **Session 2 Execution** | Rogue Miner attempts second default; **100% of buyer capital is shielded by collateral**. | Rogue Miner defaults again; **$10,000 USDC buyer capital drained**. |
-| **Financial Outcome** | **+$15,000 USDC capital loss prevented.** Protocol remains 100% solvent. | **-$10,000 USDC direct loss.** Protocol becomes insolvent. |
-| **Eligibility Gate Verdict** | ✅ **LOAD-BEARING GATE PASSED (100%)** | ❌ **CATASTROPHIC PROTOCOL FAILURE** |
+| **Session 1 (History)** | A repeat-offender dossier with two defaults and two dispute losses is stored in `WARM`. | The dossier database is deleted. |
+| **Session 2 (Fresh Cold Start)** | A new process recalls the persisted dossier before adjudication. | The same process starts against an empty database. |
+| **Identical Legal Evidence** | An 80%-accuracy delivery produces a **45% plaintiff award** after the repeat-offender adjustment. | The same evidence produces the baseline **20% plaintiff award**. |
+| **Measured Difference** | The remembered legal result is **25 percentage points / $2,500 USDC** higher on a $10,000 mandate. | The agent is treated as having no prior defaults or dispute losses. |
+| **Eligibility Gate Verdict** | **LOAD-BEARING DECISION PROOF** | **MATERIALLY DIFFERENT RULING AFTER DELETION** |
 
 ---
 
@@ -94,7 +94,7 @@ flowchart TD
 ### The 5 Memory Tiers:
 - **`HOT` Tier**: Ephemeral session memory storing active mandates, in-flight deliverables, and SLA deadlines.
 - **`WARM` Tier**: Persistent entity dossiers tracking credit scores, total volume, default counts, and margin requirements ($0\%$ to $200\%$).
-- **`COLD` Tier**: Append-only cryptographic journal recording on-chain transaction receipts and state transitions.
+- **`COLD` Tier**: Append-only cryptographic journal recording decision proofs, simulation receipts, confirmed chain receipts, and state transitions.
 - **`REFERENCE` Tier**: Codified statutory law (Statutes A2A-§401 through §405) governing delay, substandard delivery, malicious code, and frivolous disputes.
 - **`ARCHIVE` Tier**: Case law rulings and legal rationales indexed for sub-3ms precedent matching.
 
@@ -112,36 +112,49 @@ As of this revision the storage layer runs on the **official [`sibyl-memory-clie
 
 All six consumers (arbiter, underwriter, litmus, simulator, API server, CLI) talk to `SibylMemoryEngine` only. Result shapes (`id/tier/title/content/entity_id/score/search_ms`) are preserved byte-for-byte across both backends.
 
-**Free-tier notes:** 5 MB account-level size cap (per resolved DB file, WAL-inclusive); `learn()`/`lint()` are paid-tier features and intentionally not exercised; telemetry is a no-op without an `account_id`. All 17 tests pass on both paths (`pytest`, 13 original + 3 engine-split + 1 envelope fix).
+**Free-tier notes:** 5 MB account-level size cap (per resolved DB file, WAL-inclusive); `learn()`/`lint()` are paid-tier features and intentionally not exercised; telemetry is a no-op without an `account_id`.
 
 ---
 
 ## ⛓️ Base On-Chain Rails (+15% Multiplier)
 
-Lex Agentica interfaces directly with Base Sepolia (`Chain ID: 84532`):
+`LEX_CHAIN_MODE` makes chain evidence explicit:
 
-```solidity
-// LexEscrow.sol on Base Sepolia
-contract LexEscrow {
-    function createMandate(bytes32 _id, address _worker, uint256 _amt, uint256 _collateral, uint256 _deadline) external payable;
-    function submitDeliverable(bytes32 _id, bytes32 _deliverableHash) external;
-    function releasePayment(bytes32 _id) external; // x402 instant micro-settlement
-    function adjudicate(bytes32 _id, bytes32 _caseId, uint256 _slashPct, uint256 _plaintiffAward, uint256 _defendantAward, string calldata _hash) external;
-}
+| Mode | Receipt behavior | Requirements |
+|---|---|---|
+| `mock` (default) | Returns a `sim_...` identifier, calldata hash, `SIMULATED` status, no block number, and no BaseScan URL. | None |
+| `live` | Verifies chain `84532` and deployed bytecode, signs and broadcasts with Web3, waits for a successful receipt, then returns the real transaction hash and BaseScan URL. | Dedicated Base Sepolia wallet, deployed contract, testnet ETH and USDC |
+
+The deployable ERC-20 escrow is in `backend/contracts/LexEscrow.sol`. It locks buyer USDC, records collateral requirements, accepts worker collateral, releases successful mandates, and lets the configured arbiter settle disputes. Legal decision proofs are stored separately from blockchain transaction hashes.
+
+### Deploy and enable live mode
+
+```bash
+cd backend
+uv sync --extra deploy
+
+export BASE_SEPOLIA_PRIVATE_KEY=0x...
+export BASE_SEPOLIA_RPC_URL=https://sepolia.base.org
+uv run python -m lex_agentica.cli deploy-escrow
+
+export LEX_ESCROW_CONTRACT_ADDRESS=0x...   # address printed above
+export LEX_ESCROW_WORKER_ADDRESS=0x...     # test worker wallet
+uv run python -m lex_agentica.cli approve-escrow --amount 10
+export LEX_CHAIN_MODE=live
 ```
 
-- **Contract Address**: `0x8453c9E412A4589d1469D5b1E697334701235Eb7`
-- **BaseScan Explorer**: [https://sepolia.basescan.org/address/0x8453c9E412A4589d1469D5b1E697334701235Eb7](https://sepolia.basescan.org)
-- **Live JSON-RPC Integration**: Real block height retrieval and Web3 transaction formulation.
-- **x402 Instant Settlement**: Happy-path escrow release in a single atomic transaction.
+Never commit these values. The API fails closed if the wallet, contract, RPC chain, or deployed bytecode is missing.
+
+The premium x402 endpoint independently verifies an EIP-3009 exact-scheme USDC authorization, rejects replayed nonces, broadcasts `transferWithAuthorization`, waits for confirmation, and returns the mined Base Sepolia receipt. Its live path also requires the operator wallet and testnet funds.
 
 ---
 
 ## 🤖 Virtuals Protocol ACP v2.0 Integration (+10% Multiplier)
 
-Lex Agentica implements the standard **Agent Commerce Protocol (ACP v2.0)** for multi-agent coordination:
+Lex Agentica provides local ACP-shaped demo traffic plus a separate live **Virtuals ACP** SDK adapter:
 
-- **Cryptographic Signatures**: Every message packet is verified with `HMAC-SHA256` / `ECDSA` signatures.
+- **Local mode**: deterministic HMAC packets and a dashboard message stream; these are simulation artifacts, not Virtuals network evidence.
+- **ACP mode**: the `virtuals-acp` SDK handles the real Base Sepolia job loop.
 - **Message Types**:
   - `ACP_HANDSHAKE_INIT`: Initial buyer-worker agreement negotiation.
   - `ACP_PROPOSAL_QUOTE`: SLA parameters and pricing quotes.
@@ -157,8 +170,8 @@ Lex Agentica runs the ACP integration on **two paths**, selected at runtime:
 
 | Mode | Behavior | Requirements |
 |---|---|---|
-| `LEX_ACP_MODE=local` (default) | Offline ACP coordinator (HMAC packets, dispute broadcast, message feed). No SDK, no wallet, **no credentials needed** — test suite stays green. | `virtuals-acp` not installed |
-| `LEX_ACP_MODE=acp` | Real Virtuals ACP job loop via `virtuals-acp` SDK on **Base Sepolia**, service price **$0.01**, x402 settlement. | `uv pip install --python .venv/bin/python 'virtuals-acp[acp]'` + env creds |
+| `LEX_ACP_MODE=local` (default) | Offline HMAC packets, dispute broadcast, and dashboard feed. | No credentials |
+| `LEX_ACP_MODE=acp` | Real Virtuals ACP seller job loop on Base Sepolia. `EVALUATION` routes through the memory-backed Lex Arbiter. | `uv sync --extra acp` + ACP wallet/entity credentials |
 
 **Credentials are ENV ONLY — never commit keys/secrets to the repo:**
 
@@ -167,6 +180,7 @@ export LEX_ACP_MODE=acp
 export ACP_WALLET_PRIVATE_KEY=0x...          # whitelisted wallet private key
 export ACP_WALLET_ADDRESS=0x...              # seller agent wallet address
 export ACP_ENTITY_ID=123                     # seller entity ID from Virtuals
+uv run python -m lex_agentica.cli acp-seller
 ```
 
 **ACP Job Phases -> Lex Modules mapping:**
@@ -178,20 +192,20 @@ export ACP_ENTITY_ID=123                     # seller entity ID from Virtuals
 | `EVALUATION` | `lex_agentica.virtuals.acp_dual.evaluate_with_arbiter` → `core.arbiter.AutonomousArbiter` | **Routes to Lex Arbiter** — reads provider `credit_dossier` from Sibyl WARM tier (memory load-bearing), adjudicates via A2A statutes/precedents |
 | `COMPLETED` / `REJECTED` | `acp_dual.py` handler | Logs outcome |
 
-**Proof of real-work for judges:** run the `acp` mode with your whitelisted wallet on Base Sepolia, initiate a self-evaluation job (follow the [acp-python playbook](https://github.com/Virtual-Protocol/acp-python)), then paste the resulting **BaseScan transaction link** (e.g. `https://basescan.org/tx/0x...`) into the README or demo deck. The `EVALUATION` phase routes through Lex Arbiter, which pulls the provider's credit dossier from Sibyl memory — the load-bearing-memory story, live on-chain.
+**Judge evidence is pending until this flow is run with a whitelisted wallet.** Record the resulting Virtuals job/entity reference and BaseScan transaction link; do not present local HMAC packets as ACP network proof.
 
 ---
 
 ## 📊 Full Benchmark & Litmus Scenarios
 
-The simulator evaluates three distinct failure modes proving memory criticality:
+The benchmark measures three deletion-gate scenarios:
 
-1. **Scenario 1: Malicious Recidivism & Capital Protection**  
-   *Prevents $15,000 USDC exploit by catching past §403 prompt injection exploit across sessions.*
-2. **Scenario 2: Cross-Session Precedent Consistency (Stare Decisis)**  
-   *Recalls ARCHIVE landmark rulings in <2ms to ensure equal 100% slashing for latency breaches across independent sessions.*
-3. **Scenario 3: Multi-Agent Contagion & Systemic Solvency**  
-   *Synchronizes WARM credit dossiers across all counterparties, preventing $37,000 USDC in systemic cascading defaults.*
+1. **Scenario 1: Repeat-Offender Legal Ruling**
+   *Measures the 45% remembered award versus the 20% amnesiac baseline on identical evidence.*
+2. **Scenario 2: Cross-Session Precedent Recall**
+   *Measures persisted `ARCHIVE` search results in a fresh process versus an empty database.*
+3. **Scenario 3: Multi-Agent Underwriting**
+   *Measures credit-policy changes when reputation-specific `WARM` dossiers are deleted.*
 
 ```bash
 python benchmarks/cold_start_benchmark.py
@@ -207,7 +221,7 @@ A web dashboard built with React 19, TypeScript, and Vite:
 - **🧠 5-Tier Memory Connectome**: Live SQLite FTS5 query runner with BM25 latency metrics.
 - **📊 Credit Desk**: Agent credit dossiers (AAA to D rating) with dynamic collateral calculation.
 - **🛡️ Litmus Benchmark Visualizer**: Interactive multi-scenario Cold-Start stress test runner.
-- **⚡ Base & Virtuals Feed**: Real-time Base Sepolia transaction feed and Virtuals ACP packet stream.
+- **⚡ Base & Virtuals Feed**: Clearly labeled local simulations or confirmed Base receipts, plus clearly labeled local or live ACP mode.
 
 ---
 
@@ -215,32 +229,39 @@ A web dashboard built with React 19, TypeScript, and Vite:
 
 ### Prerequisites
 - Python 3.10+
-- Node.js 18+ & npm
+- [`uv`](https://docs.astral.sh/uv/)
+- Node.js 22.12+ & npm
 
-### 1. Run Benchmark in CLI (Proof of 40% Gate)
-```bash
-python benchmarks/cold_start_benchmark.py
-```
-
-### 2. Run Full Test Suite (20 passed + 1 skipped)
+### 1. Install and run the backend
 ```bash
 cd backend
-python -m pytest tests/ -v
+uv sync --extra dev --extra deploy
+uv run python -m lex_agentica.cli benchmark
+uv run uvicorn lex_agentica.api.server:app --reload --port 8000
 ```
 
-### 3. Launch Backend API Server
+The default is credential-free simulation:
+
+```bash
+export LEX_CHAIN_MODE=mock
+export LEX_ACP_MODE=local
+```
+
+### 2. Run verification
 ```bash
 cd backend
-python -m uvicorn lex_agentica.api.server:app --reload --port 8000
+uv run pytest tests/ -v
 ```
 
-### 4. Launch Frontend Web Dashboard
+### 3. Launch the dashboard
 ```bash
 cd frontend
-npm install
+npm ci
 npm run dev
 ```
 Navigate to `http://localhost:5173`.
+
+For a separately hosted API, copy `frontend/.env.example` and set `VITE_API_BASE_URL` and `VITE_WS_BASE_URL`. Backend CORS origins are configured with `LEX_CORS_ORIGINS`.
 
 ---
 
@@ -263,10 +284,11 @@ lex-agentica/
 │   │   ├── memory/          # Sibyl 5-Tier Memory & SQLite FTS5 BM25 Engine
 │   │   ├── core/            # Autonomous Legal Arbiter & Credit Underwriter
 │   │   ├── virtuals/        # Virtuals Protocol ACP v2.0 Coordinator
-│   │   ├── onchain/         # Base Sepolia Escrow Client & LexEscrow.sol
+│   │   ├── onchain/         # Base Sepolia client, deployer, and live/mock receipts
 │   │   ├── simulator/       # Multi-Scenario Litmus Benchmark Runner
 │   │   └── api/             # FastAPI REST Server
-│   ├── tests/               # 13 Unit & Integration Tests (100% Pass)
+│   ├── contracts/           # Deployable LexEscrow.sol
+│   ├── tests/               # Unit, ablation, integration, ACP, x402, and mode tests
 │   └── pyproject.toml       # Dependencies (fastapi, uvicorn, pydantic, web3, httpx)
 ├── frontend/                # React 19 + TypeScript + Vite Dark UI
 ├── benchmarks/              # Standalone Cold-Start Litmus Benchmark Scripts

@@ -6,13 +6,13 @@ build-backend = "setuptools.build_meta"
 name = "lex-agentica"
 version = "0.1.0"
 description = "Persistent Trust, Credit Underwriting & Autonomous Dispute Resolution for Agentic Commerce (Sibyl 5-Tier Memory, Base & Virtuals)"
-readme = "README.md"
+readme = {text = "Lex Agentica backend API and agent runtime.", content-type = "text/markdown"}
 requires-python = ">=3.10"
 dependencies = [
     "fastapi>=0.110.0",
     "uvicorn>=0.28.0",
     "pydantic>=2.6.0",
-    "web3>=6.15.0",
+    "web3>=7.0.0,<8.0.0",
     "sibyl-memory-client>=0.7.0",
 ]
 
@@ -27,7 +27,13 @@ acp = [
     "web3>=6.0.0",
     "eth-account>=0.11.0",
 ]
+deploy = [
+    "py-solc-x>=2.0.4,<3.0.0",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 python_files = ["test_*.py"]
+
+[tool.setuptools.packages.find]
+include = ["lex_agentica*"]

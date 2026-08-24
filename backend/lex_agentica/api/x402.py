@@ -184,6 +184,12 @@ def _recover_payer(auth: Dict[str, Any], sig_hex: str, asset: str) -> str:
 def _settle_onchain(cfg: Dict[str, Any], auth: Dict[str, Any]) -> Dict[str, Any]:
     """Broadcast transferWithAuthorization from the API operator wallet."""
     w3 = Web3(Web3.HTTPProvider(cfg["rpc_url"]))
+    if not w3.is_connected():
+        raise ConnectionError(f"Could not connect to Base Sepolia RPC at {cfg['rpc_url']}")
+    if w3.eth.chain_id != CHAIN_ID:
+        raise RuntimeError(f"Expected Base Sepolia chain {CHAIN_ID}, got {w3.eth.chain_id}")
+    if w3.eth.get_code(cfg["asset"]) in (b"", b"\x00"):
+        raise RuntimeError(f"No USDC bytecode at {cfg['asset']}")
     pk = os.getenv("BASE_SEPOLIA_PRIVATE_KEY")
     if not pk:
         raise RuntimeError("BASE_SEPOLIA_PRIVATE_KEY required for settlement")
@@ -214,8 +220,14 @@ def _settle_onchain(cfg: Dict[str, Any], auth: Dict[str, Any]) -> Dict[str, Any]
     )
     signed = acct.sign_transaction(tx)
     tx_hash = w3.eth.send_raw_transaction(signed.raw_transaction)
+    mined = w3.eth.wait_for_transaction_receipt(tx_hash, timeout=180)
+    if mined.status != 1:
+        raise RuntimeError(f"x402 settlement reverted: {tx_hash.hex()}")
     return {
         "tx_hash": tx_hash.hex(),
+        "block_number": mined.blockNumber,
+        "gas_used": mined.gasUsed,
+        "explorer_url": f"https://sepolia.basescan.org/tx/{tx_hash.hex()}",
         "payer": Web3.to_checksum_address(auth["from"]),
         "amount_units": int(auth["value"]),
         "asset": cfg["asset"],

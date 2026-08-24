@@ -1,21 +1,34 @@
 # Submission Checklist
 
-## Non-negotiable evidence
+## Verified in the repository
 
-- [ ] **Fresh session recall:** start a new Python process → `SibylMemoryEngine()` → `get_agent_dossier("agent_alpha_data")` returns dossier written in a previous session → **PASS**
-- [ ] **Recalled state changes a decision:** same dossier → fed to `AutonomousArbiter.adjudicate_dispute()` → ruling differs from default-dossier ruling → **PASS** (`test_evaluation_routes_through_arbiter_and_reads_dossier`)
-- [ ] **Deletion breaks core function:** `rm backend/data/sibyl_memory.db` → `pytest tests/` shows FAILURES → **PASS** (at minimum 4 tests fail)
-- [ ] **No secrets committed:** `git grep -nE 'ghp_|-----BEGIN|AKIA'` returns zero → **PASS**
-- [ ] **Suite hijau tanpa kredensial:** `pytest -q` → 20 passed + 1 skipped (ACP path skipif) → **PASS**
-- [ ] **Real onchain action:** Base Sepolia tx hash visible on https://basescan.org (x402 settlement) → **PASS**
-- [ ] **ACP mode e2e (with wallet):** `LEX_ACP_MODE=acp` → seller agent loop → job lifecycle through REQUEST → TRANSACTION → EVALUATION (Lex Arbiter) → **PASS**
+- [ ] Full backend suite passes from a clean install.
+- [ ] Frontend lint and production build pass on Node.js 22.12+.
+- [ ] Fresh-engine recall returns a dossier written by a previous engine.
+- [ ] Deleting the memory database changes the legal award in the ablation test.
+- [ ] Underwriting decisions change based on the recalled WARM-tier dossier.
+- [ ] Mock receipts use `sim_...`, have no block, and have no explorer URL.
+- [ ] Solidity 0.8.24 contract compiles.
+- [ ] No committed private keys, wallet secrets, or live credentials.
 
-## Demo materials (outside repo per team rule)
+## Required live evidence before submission
 
-- [ ] Demo video 2-5 menit (narrated walkthrough, 1080p, voice-over)
-- [ ] Video shows: litmus benchmark → fresh-session recall → arbiter reading dossier → x402 settlement tx on Basescan → ACP job flow
-- [ ] Video uploaded to YouTube unlisted or IPFS
+- [ ] Deploy `LexEscrow.sol` to Base Sepolia.
+- [ ] Record the deployed contract address and verify bytecode on BaseScan.
+- [ ] Approve testnet USDC for the escrow.
+- [ ] Create and settle/adjudicate a mandate in `LEX_CHAIN_MODE=live`.
+- [ ] Record a confirmed BaseScan transaction URL.
+- [ ] Execute the x402 premium endpoint with a real EIP-3009 authorization.
+- [ ] Record the confirmed x402 BaseScan transaction URL.
+- [ ] Run `LEX_ACP_MODE=acp` with a whitelisted Virtuals seller wallet.
+- [ ] Complete REQUEST → TRANSACTION → EVALUATION through Lex Arbiter.
+- [ ] Record the Virtuals job/entity reference and any associated Base transaction.
 
-## Judge links
+## Demo material
 
-See [`docs/judge.md`](judge.md) for one-page shortcut to every claim with file:line, test, tx hash, and video timestamp.
+- [ ] Record a 2–5 minute 1080p narrated walkthrough.
+- [ ] Show cold-start recall, the 45% remembered ruling, the 20% amnesiac ruling, underwriting, and the clearly labeled dashboard modes.
+- [ ] Show real BaseScan and Virtuals evidence only after the live flows are complete.
+- [ ] Upload the video as an unlisted YouTube link or IPFS asset.
+
+See [`judge.md`](judge.md) for the evidence map and pending live-proof slots.

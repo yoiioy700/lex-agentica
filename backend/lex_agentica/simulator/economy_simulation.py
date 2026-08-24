@@ -1,10 +1,7 @@
-"""Autonomous A2A Economy Traffic Simulator for Lex Agentica.
-Simulates a live multi-agent commercial marketplace where autonomous agents continuously
-negotiate contracts, fulfill work, commit occasional SLA breaches, and trigger on-chain settlements.
-"""
+"""Credential-free autonomous A2A economy simulator for Lex Agentica."""
 
 import asyncio
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import random
 import threading
 import time
@@ -73,6 +70,8 @@ class AutonomousEconomySimulator:
         ]
 
     def start(self, interval_seconds: float = 3.5):
+        if self.escrow_client.mode.value == "live":
+            raise RuntimeError("Autonomous simulation cannot run in live chain mode.")
         if self.is_running:
             return
         self.is_running = True
@@ -105,6 +104,8 @@ class AutonomousEconomySimulator:
 
     def step(self) -> Dict[str, Any]:
         """Executes a single autonomous economic step in the agent marketplace."""
+        if self.escrow_client.mode.value == "live":
+            raise RuntimeError("Autonomous simulation cannot run in live chain mode.")
         self.total_events += 1
         self.last_event_ts = datetime.now(timezone.utc).isoformat()
 
@@ -135,7 +136,7 @@ class AutonomousEconomySimulator:
                 max_latency_ms=max_lat,
                 required_accuracy_pct=req_acc
             ),
-            deadline_ts="2026-08-31T23:59:59Z",
+            deadline_ts=(datetime.now(timezone.utc) + timedelta(days=7)).isoformat(),
             status=MandateStatus.ACTIVE
         )
 
@@ -173,7 +174,9 @@ class AutonomousEconomySimulator:
             self.total_settled_volume += base_amt
             settle_tx = self.escrow_client.execute_x402_instant_payout(mandate_id, base_amt)
             mandate.status = MandateStatus.COMPLETED
-            mandate.settlement_tx_hash = settle_tx.tx_hash
+            mandate.settlement_tx_hash = (
+                settle_tx.tx_hash if settle_tx.mode.value == "live" else None
+            )
             self.memory.put_hot_mandate(mandate)
 
             # Update worker reputation positively in WARM tier
@@ -185,7 +188,15 @@ class AutonomousEconomySimulator:
                 worker_dossier.credit_score = min(1000, worker_dossier.credit_score + 5)
                 self.memory.save_agent_dossier(worker_dossier)
 
-            self.last_event_desc = f"Mandate {mandate_id} fulfilled by {worker}. x402 settlement released (${base_amt:,.0f} USDC)."
+            settlement_label = (
+                "confirmed on Base Sepolia"
+                if settle_tx.mode.value == "live"
+                else "simulated locally"
+            )
+            self.last_event_desc = (
+                f"Mandate {mandate_id} fulfilled by {worker}. "
+                f"Settlement {settlement_label} (${base_amt:,.0f} USDC)."
+            )
             event_type = "INSTANT_PAYOUT"
             event_payload["settlement_receipt"] = settle_tx.model_dump()
         else:
@@ -221,10 +232,25 @@ class AutonomousEconomySimulator:
                 case_id=ruling.case_id,
                 slash_percentage=ruling.slash_percentage,
                 plaintiff_award=ruling.plaintiff_award_usdc,
-                defendant_award=ruling.defendant_award_usdc
+                defendant_award=ruling.defendant_award_usdc,
+                ruling_hash=ruling.decision_proof_hash,
             )
+            if slashing_tx.mode.value == "live":
+                ruling.onchain_tx_hash = slashing_tx.tx_hash
+                mandate.settlement_tx_hash = slashing_tx.tx_hash
+                self.memory.archive_case_ruling(ruling)
+                self.memory.put_hot_mandate(mandate)
 
-            self.last_event_desc = f"Case {ruling.case_id} adjudicated: {worker} slashed {ruling.slash_percentage}%. (${ruling.plaintiff_award_usdc:,.0f} USDC refunded)."
+            settlement_label = (
+                "settled on Base Sepolia"
+                if slashing_tx.mode.value == "live"
+                else "simulated locally"
+            )
+            self.last_event_desc = (
+                f"Case {ruling.case_id} adjudicated and {settlement_label}: "
+                f"{worker} slashed {ruling.slash_percentage}%. "
+                f"(${ruling.plaintiff_award_usdc:,.0f} USDC refunded)."
+            )
             event_type = "DISPUTE_SLASHED"
             event_payload["ruling"] = ruling.model_dump()
             event_payload["slashing_receipt"] = slashing_tx.model_dump()
