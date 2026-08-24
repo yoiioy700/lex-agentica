@@ -91,9 +91,18 @@ def build_on_new_task(arbiter: Optional[AutonomousArbiter] = None):
         from virtuals_acp.models import ACPJobPhase
 
         logger.info("[acp] job %s phase=%s", getattr(job, "id", "?"), job.phase)
-        if job.phase == ACPJobPhase.REQUEST and memo_to_sign is not None:
+        if (
+            job.phase == ACPJobPhase.REQUEST
+            and memo_to_sign is not None
+            and memo_to_sign.next_phase == ACPJobPhase.NEGOTIATION
+        ):
             job.accept("Job requirement matches agent capability")
-        elif job.phase == ACPJobPhase.TRANSACTION:
+            job.create_requirement(f"Job {job.id} accepted, please make payment to proceed")
+        elif (
+            job.phase == ACPJobPhase.TRANSACTION
+            and memo_to_sign is not None
+            and memo_to_sign.next_phase == ACPJobPhase.EVALUATION
+        ):
             job.deliver({"type": "evaluation", "value": "lex-arbiter"})
         elif job.phase == ACPJobPhase.EVALUATION:
             if arbiter is None:
@@ -144,7 +153,13 @@ def run_acp_loop(arbiter: Optional[AutonomousArbiter] = None, on_new_task: Optio
 
     from virtuals_acp.env import EnvSettings
 
-    env = EnvSettings()
+    # Spec [3]: env names are ACP_WALLET_*. The SDK reads its own names
+    # (WHITELISTED_WALLET_PRIVATE_KEY etc.) — pass ACP_* through explicitly.
+    env = EnvSettings(
+        WHITELISTED_WALLET_PRIVATE_KEY=os.environ["ACP_WALLET_PRIVATE_KEY"],
+        SELLER_AGENT_WALLET_ADDRESS=os.environ["ACP_WALLET_ADDRESS"],
+        SELLER_ENTITY_ID=int(os.environ["ACP_ENTITY_ID"]),
+    )
 
     VirtualsACP(
         acp_contract_clients=ACPContractClientV2(

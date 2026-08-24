@@ -23,6 +23,9 @@ dev = [
 ]
 acp = [
     "virtuals-acp>=0.3.23",
+    "python-dotenv>=1.0.0",
+    "web3>=6.0.0",
+    "eth-account>=0.11.0",
 ]
 
 [tool.pytest.ini_options]
